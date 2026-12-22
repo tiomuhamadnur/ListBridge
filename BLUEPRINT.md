@@ -992,6 +992,23 @@ tervalidasi. - SQL identifier tidak dapat diinjeksi.
 
 ### Phase 7 --- Full sync engine
 
+Status: SELESAI (2026-12-22). Implementasi utama:
+`backend/migrations/0008_full_sync_runs.sql`, `backend/src/sync/` (routes
+full sync + run logs, engine pagination, bounded batch, typed upsert,
+progress/error logging), `backend/src/schema/mod.rs`,
+`backend/src/connections/mod.rs`, `backend/src/lib.rs`,
+`backend/src/health/mod.rs`, serta
+`backend/tests/phase7_full_sync_integration.rs`. Verifikasi: `cargo fmt`,
+`cargo clippy -D warnings`, 59 unit test, 13 integration test ignored
+(termasuk 2 fixture-backed Phase 7), semua frontend checks (5 unit test),
+rebuild Compose, dan smoke endpoint lolos di Docker. Full sync pertama
+mengisi tabel tujuan, pengulangan sync tidak membuat duplikasi, kegagalan
+batch dicatat sebagai failed beserta error run, dan progress/audit tercatat
+akurat pada fixture lokal; akuisisi tenant Graph production masih
+memerlukan env tenant/client dan akun uji yang diizinkan ROPC. Sesuai
+`docs/adr/0001-microsoft-auth-provider.md`, MFA/Conditional Access
+tidak diakali.
+
 Tasks: - Pagination dan bounded batch processing. - Idempotent upsert. -
 Progress counters. - Transaction boundaries. - Sync run logging.
 
@@ -1000,6 +1017,24 @@ Mengulang sync tidak membuat duplikasi. - Kegagalan batch tidak
 menghasilkan status success palsu. - Progress dan hasil tercatat akurat.
 
 ### Phase 8 --- Incremental sync dan reconciliation
+
+Status: SELESAI (2026-12-22). Implementasi utama:
+`backend/migrations/0009_incremental_sync.sql`, `backend/src/sync/`
+(incremental engine, delta capability/cursor classification, bounded
+throttling retry, reconciliation, tombstone dan delete guard),
+`backend/src/sync/full.rs`, `backend/src/sync/mod.rs`,
+`backend/src/repositories/sync.rs`, serta
+`backend/tests/phase8_incremental_sync_integration.rs`. Verifikasi:
+`cargo fmt`, `cargo clippy -D warnings`, 61 unit test, 17 integration
+test ignored (termasuk 4 fixture-backed Phase 8), semua frontend checks
+(5 unit test), rebuild Compose, dan smoke endpoint lolos di Docker.
+Delta/create/update/delete, cursor tidak maju saat gagal, recovery
+invalid cursor, dan fallback delta unsupported terbukti pada fixture
+lokal; raw deltaLink tidak diekspos lewat API. Akuisisi tenant Graph
+production masih memerlukan env tenant/client dan akun uji yang
+diizinkan ROPC. Sesuai
+`docs/adr/0001-microsoft-auth-provider.md`, MFA/Conditional Access
+tidak diakali.
 
 Tasks: - Delta query capability detection. - Simpan/commit delta link
 hanya setelah sync sukses. - Invalid cursor recovery. - Tombstone

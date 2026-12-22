@@ -17,6 +17,7 @@ use crate::auth::{self, AuthState};
 use crate::connections;
 use crate::schema;
 use crate::security::EncryptionKey;
+use crate::sync;
 
 pub async fn live() -> &'static str {
     "ok"
@@ -122,6 +123,7 @@ pub fn routes_with_graph_base(
         .merge(admin::routes())
         .merge(connections::routes())
         .merge(schema::routes())
+        .merge(sync::routes())
         .with_state(state)
         .layer(cors)
         .fallback_service(static_files)

@@ -11,6 +11,7 @@ pub struct SyncState {
     pub delta_link: Option<String>,
     pub last_cursor: Option<String>,
     pub last_success_at: Option<DateTime<Utc>>,
+    pub delta_supported: Option<bool>,
     pub status: String,
     pub consecutive_failures: i32,
 }
@@ -47,7 +48,7 @@ pub async fn get_state(
 ) -> Result<Option<SyncState>, sqlx::Error> {
     sqlx::query_as::<_, SyncState>(
         r#"
-        SELECT id, connection_id, delta_link, last_cursor, last_success_at, status, consecutive_failures
+        SELECT id, connection_id, delta_link, last_cursor, last_success_at, delta_supported, status, consecutive_failures
         FROM sync_states
         WHERE connection_id = $1
         "#,

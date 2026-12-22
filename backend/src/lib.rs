@@ -9,4 +9,5 @@ pub mod health;
 pub mod repositories;
 pub mod schema;
 pub mod security;
+pub mod sync;
 pub mod telemetry;

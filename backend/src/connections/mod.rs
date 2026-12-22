@@ -568,6 +568,38 @@ pub fn graph_error(err: crate::graph::AuthError) -> Response {
     )
 }
 
+pub fn graph_error_sync(
+    err: &crate::graph::AuthError,
+) -> (&'static str, String, axum::http::StatusCode) {
+    use crate::graph::AuthErrorKind as Kind;
+    let (code, status) = match &err.kind {
+        Kind::InvalidCredentials => (
+            "graph_invalid_credentials",
+            axum::http::StatusCode::UNAUTHORIZED,
+        ),
+        Kind::MfaRequired => ("graph_mfa_required", axum::http::StatusCode::FORBIDDEN),
+        Kind::ConditionalAccessBlocked => (
+            "graph_conditional_access_blocked",
+            axum::http::StatusCode::FORBIDDEN,
+        ),
+        Kind::ConsentRequired => ("graph_consent_required", axum::http::StatusCode::FORBIDDEN),
+        Kind::PermissionDenied => ("graph_permission_denied", axum::http::StatusCode::FORBIDDEN),
+        Kind::Throttling => (
+            "graph_throttling",
+            axum::http::StatusCode::TOO_MANY_REQUESTS,
+        ),
+        Kind::Unsupported => ("graph_unsupported", axum::http::StatusCode::BAD_REQUEST),
+        Kind::InvalidResponse => (
+            "graph_invalid_response",
+            axum::http::StatusCode::BAD_GATEWAY,
+        ),
+        Kind::Network | Kind::Tls | Kind::Unknown => {
+            ("graph_error", axum::http::StatusCode::BAD_GATEWAY)
+        }
+    };
+    (code, err.message.clone(), status)
+}
+
 #[cfg(test)]
 mod tests {
     use super::{

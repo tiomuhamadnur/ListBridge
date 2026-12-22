@@ -2,7 +2,7 @@
 
 Sinkronisasi satu arah SharePoint Online ke PostgreSQL untuk Railway Signaling & Telecommunication Maintenance. Lihat `BLUEPRINT.md` untuk spesifikasi penuh dan `docs/phase-0-summary.md` untuk status Phase 0.
 
-Status implementasi: **Phase 6 selesai (identifier normalization/collision, dynamic DDL add/rename/type-change/drop, metadata validation, column mapping API + UI preview/apply; bukti acceptance fixture-backed dan verifikasi Docker lulus)**; lihat `BLUEPRINT.md:964`. Berikutnya: Phase 7 - Full sync engine.
+Status implementasi: **Phase 8 selesai (incremental sync dan reconciliation: deteksi delta, commit cursor hanya setelah sukses, recovery invalid cursor, tombstone, soft-delete setelah rekonsiliasi penuh valid; bukti acceptance fixture-backed dan verifikasi Docker lulus)**; lihat `BLUEPRINT.md:1019`. Berikutnya: Phase 9 - Scheduler, queue, retry, dan maintenance mode.
 
 ## Prasyarat
 

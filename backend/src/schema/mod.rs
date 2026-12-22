@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use crate::auth::{AppState, AuthUser, require_csrf, require_permission};
 use crate::connections::{graph_client_for_connection, graph_error};
-use crate::graph::{GraphColumn, GraphConnector, GraphList};
+use crate::graph::{GraphColumn, GraphConnector, GraphList, GraphSite};
 use crate::repositories::connections as repo;
 
 use manager::{PlanRequest, apply_plan, build_plan};
@@ -73,13 +73,15 @@ pub fn routes() -> Router<AppState> {
         .route("/api/connections/{id}/schema/apply", post(apply_schema))
 }
 
-struct MetadataContext {
-    connection: repo::ConnectionSummary,
-    list: GraphList,
-    columns: Vec<GraphColumn>,
+pub(crate) struct MetadataContext {
+    pub(crate) connection: repo::ConnectionSummary,
+    pub(crate) encrypted: crate::security::EncryptedCredential,
+    pub(crate) site: GraphSite,
+    pub(crate) list: GraphList,
+    pub(crate) columns: Vec<GraphColumn>,
 }
 
-async fn load_context(state: &AppState, id: Uuid) -> Result<MetadataContext, Response> {
+pub(crate) async fn load_context(state: &AppState, id: Uuid) -> Result<MetadataContext, Response> {
     let mut conn = state
         .pool
         .acquire()
@@ -118,6 +120,8 @@ async fn load_context(state: &AppState, id: Uuid) -> Result<MetadataContext, Res
         .map_err(graph_error)?;
     Ok(MetadataContext {
         connection,
+        encrypted,
+        site,
         list,
         columns,
     })

@@ -55,13 +55,13 @@
     "semantic_hash": "b728c336053ffe527a441df87a6ce027"
   },
   "backend/src/health/mod.rs": {
-    "mtime": 1797932950.8992207,
-    "ast_hash": "9364125ef3d94c9cb61b8a7d3220324f",
+    "mtime": 1797937426.0655067,
+    "ast_hash": "57231f6369e3c4ffdeef776db4a23d6b",
     "semantic_hash": ""
   },
   "backend/src/lib.rs": {
-    "mtime": 1797932934.186961,
-    "ast_hash": "26dc5445945b42f218c2f89a3aa7c1e9",
+    "mtime": 1797937298.3723004,
+    "ast_hash": "1c2cba441403844771b05883a215432f",
     "semantic_hash": ""
   },
   "backend/src/main.rs": {
@@ -105,9 +105,9 @@
     "semantic_hash": "8b4709a9886e3bc507dd0337e4e9c9d3"
   },
   "backend/src/repositories/sync.rs": {
-    "mtime": 1797866704.5742352,
-    "ast_hash": "77ffa07cb5ea06e81946af781ce223d1",
-    "semantic_hash": "77ffa07cb5ea06e81946af781ce223d1"
+    "mtime": 1797939822.03116,
+    "ast_hash": "f5ed5b1cfdc8472fb9a6a2c25652cb88",
+    "semantic_hash": ""
   },
   "backend/src/repositories/users.rs": {
     "mtime": 1797882606.6002252,
@@ -230,13 +230,13 @@
     "semantic_hash": "79910dd65c37ca464b64c814dd3879e2"
   },
   "BLUEPRINT.md": {
-    "mtime": 1797936521.1572423,
-    "ast_hash": "e7f57d0e433381618ed4f88ed1b033bb",
+    "mtime": 1797940980.3578138,
+    "ast_hash": "1e539c16a193143368665ff1989e0409",
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1797936515.091206,
-    "ast_hash": "b70bc8f6800a89d23390a6bac32de39e",
+    "mtime": 1797940975.3720684,
+    "ast_hash": "e26889e2aad04ee7685b3deda3db68ca",
     "semantic_hash": ""
   },
   "docs/adr/0001-microsoft-auth-provider.md": {
@@ -300,9 +300,9 @@
     "semantic_hash": "0a847abaccacf77effd1b33135f0f0fe"
   },
   ".opencode/skills/listbridge-docker-verification/SKILL.md": {
-    "mtime": 1797887871.1485925,
-    "ast_hash": "128f5f836b50b9909084624ca622b74f",
-    "semantic_hash": "128f5f836b50b9909084624ca622b74f"
+    "mtime": 1797939094.5139291,
+    "ast_hash": "92e1f23e120251e97003f2bf18efb6f6",
+    "semantic_hash": ""
   },
   ".opencode/skills/listbridge-security-review/SKILL.md": {
     "mtime": 1797887874.5942917,
@@ -310,13 +310,13 @@
     "semantic_hash": "7b7b82dd2975a399fa9edeaa4509fee1"
   },
   ".opencode/skills/listbridge-workflow/SKILL.md": {
-    "mtime": 1797887868.1827157,
-    "ast_hash": "7c005a70d0ed0a14eb92eb0671398c12",
-    "semantic_hash": "7c005a70d0ed0a14eb92eb0671398c12"
+    "mtime": 1797940983.95011,
+    "ast_hash": "643d6827c35bc7ae79cdefdf81c2ff02",
+    "semantic_hash": ""
   },
   "backend/src/connections/mod.rs": {
-    "mtime": 1797933037.9748507,
-    "ast_hash": "84eb0f4a6d2927b97069bd9bb0e2a9ee",
+    "mtime": 1797937451.153659,
+    "ast_hash": "13db6fa31c2578f4d8034e61abf23aa6",
     "semantic_hash": ""
   },
   "backend/src/graph/client.rs": {
@@ -355,8 +355,8 @@
     "semantic_hash": ""
   },
   "backend/src/schema/mod.rs": {
-    "mtime": 1797933185.1352153,
-    "ast_hash": "f38e42c2845e2d48af4aa6f132418897",
+    "mtime": 1797938091.7920876,
+    "ast_hash": "429757994ca6d91104413cb153cf66da",
     "semantic_hash": ""
   },
   "backend/src/schema/types.rs": {
@@ -382,6 +382,41 @@
   "frontend/src/routes/Schema.tsx": {
     "mtime": 1797935898.316008,
     "ast_hash": "dbc5e2241d28e17b52fde54e5610e8fc",
+    "semantic_hash": ""
+  },
+  "backend/migrations/0008_full_sync_runs.sql": {
+    "mtime": 1797937001.3663657,
+    "ast_hash": "a2cce3265342e48997d7c6187706edc6",
+    "semantic_hash": ""
+  },
+  "backend/src/sync/full.rs": {
+    "mtime": 1797939851.164158,
+    "ast_hash": "a86a50879566c476e4b072502dbff17a",
+    "semantic_hash": ""
+  },
+  "backend/src/sync/mod.rs": {
+    "mtime": 1797939759.4861035,
+    "ast_hash": "462e9d36a2781eed11a5736fadb113e1",
+    "semantic_hash": ""
+  },
+  "backend/tests/phase7_full_sync_integration.rs": {
+    "mtime": 1797938479.4587023,
+    "ast_hash": "d3ee9373d7eba17718d442e6f16d01cb",
+    "semantic_hash": ""
+  },
+  "backend/migrations/0009_incremental_sync.sql": {
+    "mtime": 1797939563.4353068,
+    "ast_hash": "4b81f64715e99efc96b113c3e415cff6",
+    "semantic_hash": ""
+  },
+  "backend/src/sync/incremental.rs": {
+    "mtime": 1797939861.6522455,
+    "ast_hash": "94b8f1bc9ae93e1174ef14e4e08b8899",
+    "semantic_hash": ""
+  },
+  "backend/tests/phase8_incremental_sync_integration.rs": {
+    "mtime": 1797940388.8248682,
+    "ast_hash": "66ae995bb08fd355e2fbeda99d4eaf89",
     "semantic_hash": ""
   }
 }
