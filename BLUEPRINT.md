@@ -1048,6 +1048,30 @@ fallback yang terdokumentasi.
 
 ### Phase 9 --- Scheduler, queue, retry, dan maintenance mode
 
+Status: SELESAI (2026-12-22). Implementasi utama:
+`backend/migrations/0010_scheduler_queue.sql`, `backend/src/sync/scheduler.rs`,
+`backend/src/sync/queue.rs`, `backend/src/sync/full.rs`,
+`backend/src/sync/incremental.rs`, `backend/src/sync/mod.rs`,
+`backend/src/main.rs` (role `worker`), `backend/src/repositories/audit.rs`,
+`backend/src/connections/mod.rs`, `compose.dev.yml` (service `worker`
+opsional dengan profile `worker`), serta
+`backend/tests/phase9_scheduler_queue_integration.rs`. Scheduler
+mendukung interval/job_type dinamis tanpa restart, `FOR UPDATE SKIP LOCKED`,
+skip overlap berdasarkan `sync_runs` + `sync_jobs` aktif, dan maintenance
+mode global yang juga memblokir manual sync (503 `maintenance_mode`).
+Queue memakai claim/lease atomik dengan heartbeat renewal, retry/backoff
+eksponensial serta `Retry-After` Graph yang dibatasi, recovery lewat
+lease expiry, dan audit `sync.run_started`/`sync.run_finished` dengan
+actor `worker` untuk job terjadwal. Verifikasi: `cargo fmt`,
+`cargo clippy -D warnings`, 64 unit test, 21 integration test ignored
+(termasuk 4 fixture-backed Phase 9; 20 di DB bersama + 1 empty-DB
+terpisah), semua frontend checks (5 unit test), rebuild Compose, smoke
+endpoint, dan boot service `worker` lolos di Docker. Akuisisi tenant
+Graph production masih memerlukan env tenant/client dan akun uji yang
+diizinkan ROPC. Sesuai
+`docs/adr/0001-microsoft-auth-provider.md`, MFA/Conditional Access
+tidak diakali.
+
 Tasks: - PostgreSQL job queue. - Scheduler interval dinamis. - Atomic
 job claim dan lease. - Skip overlapping run per List. - Retry/backoff
 dan throttling. - Global maintenance mode.
@@ -1067,6 +1091,38 @@ backup, health. - i18n dan theme.
 Acceptance criteria: - Alur Add List sampai sync dapat dilakukan dari
 UI. - Layout usable pada mobile/tablet/desktop. - Bahasa dan tema dapat
 diganti. - UI tidak pernah menampilkan credential mentah.
+
+Status: SELESAI (2026-12-22). Implementasi utama:
+`frontend/src/app/Layout.tsx`,
+`frontend/src/app/PreferencesProvider.tsx`,
+`frontend/src/components/PreferenceControls.tsx`,
+`frontend/src/lib/api.ts`, `frontend/src/lib/i18n.ts`,
+`frontend/src/routes/Connections.tsx`,
+`frontend/src/routes/ConnectionDetail.tsx`,
+`frontend/src/routes/Home.tsx`, `frontend/src/routes/Login.tsx`,
+`frontend/src/routes/Schema.tsx`, `frontend/src/routes/Settings.tsx`,
+`frontend/src/routes/Users.tsx`, `frontend/src/styles/index.css`, dan
+`Dockerfile` (`npm ci --include=optional`). Admin UI menyediakan shell
+responsive (sidebar desktop + menu mobile), branding ListBridge, kontrol
+bahasa Indonesia/Inggris dan tema terang/gelap yang tersimpan di
+localStorage, wizard Add List dengan Test Connection serta preview sampel
+sebelum create, detail List dengan state/jadwal/manual sync (full,
+incremental, reconcile)/saved preview/riwayat run/antrean job, manajemen
+users/roles/permissions, serta settings maintenance mode, health, dan
+placeholder backup Phase 12. Input password memakai `type="password"`,
+dihapus setelah submit, tidak pernah dirender atau dimasukkan ke URL/log;
+seluruh write mengirim header `x-csrf-token` dan mematuhi permission
+RBAC. Untuk mendukung editor RBAC ditambahkan dua read endpoint
+`GET /api/admin/users/{id}/roles` (`users.manage`) dan
+`GET /api/admin/roles/{id}/permissions` (`roles.manage`) di
+`backend/src/admin/mod.rs` memakai helper repository yang sudah ada.
+Verifikasi: `cargo fmt`, `cargo clippy -D warnings`, 64 unit test,
+21 integration test ignored (20 di DB bersama + 1 empty-DB terpisah),
+frontend `format:check`/`typecheck`/`lint`/11 unit test/build, rebuild
+Compose, smoke health + login `422` + SPA fallback `/connections`,
+`/admin/users`, `/settings`, serta boot service `worker` lolos di
+Docker. Alur Add List sampai sync tersedia dari UI; bukti tetap
+fixture-local karena env tenant Graph production masih pending.
 
 ### Phase 11 --- Audit, notifications, retention, housekeeping
 

@@ -1,9 +1,12 @@
 import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../app/AuthProvider";
+import { usePreferences } from "../app/PreferencesProvider";
+import { PreferenceControls } from "../components/PreferenceControls";
 
 export function Login() {
   const { login } = useAuth();
+  const { t } = usePreferences();
   const navigate = useNavigate();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -16,26 +19,36 @@ export function Login() {
     setSubmitting(true);
     try {
       await login(email, password);
+      setPassword("");
       navigate("/", { replace: true });
     } catch {
-      setError("Login gagal. Periksa email dan password.");
+      setPassword("");
+      setError(t("signInFailed"));
     } finally {
       setSubmitting(false);
     }
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-950 p-6 text-slate-100">
+    <main className="lb-page flex items-center justify-center p-4 sm:p-6">
       <form
         onSubmit={handleSubmit}
-        className="w-full max-w-md rounded-2xl border border-slate-700 bg-slate-900 p-8 shadow-xl"
+        className="lb-card w-full max-w-md p-6 shadow-xl sm:p-8"
       >
-        <p className="text-xs font-semibold uppercase tracking-widest text-sky-400">
-          ListBridge
-        </p>
-        <h1 className="mt-2 text-2xl font-bold">Masuk</h1>
-        <label className="mt-6 block text-sm text-slate-300" htmlFor="email">
-          Email
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-widest text-[var(--lb-accent)]">
+              {t("appName")}
+            </p>
+            <h1 className="mt-2 text-2xl font-bold">{t("login")}</h1>
+            <p className="mt-1 text-xs lb-muted">{t("tagline")}</p>
+          </div>
+        </div>
+        <div className="mt-5">
+          <PreferenceControls />
+        </div>
+        <label className="lb-label mt-6" htmlFor="email">
+          {t("email")}
         </label>
         <input
           id="email"
@@ -44,10 +57,10 @@ export function Login() {
           required
           value={email}
           onChange={(event) => setEmail(event.target.value)}
-          className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm"
+          className="lb-input"
         />
-        <label className="mt-4 block text-sm text-slate-300" htmlFor="password">
-          Password
+        <label className="lb-label mt-4" htmlFor="password">
+          {t("password")}
         </label>
         <input
           id="password"
@@ -56,15 +69,15 @@ export function Login() {
           required
           value={password}
           onChange={(event) => setPassword(event.target.value)}
-          className="mt-2 w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm"
+          className="lb-input"
         />
-        {error ? <p className="mt-4 text-sm text-rose-400">{error}</p> : null}
+        {error ? <p className="lb-alert-error mt-4">{error}</p> : null}
         <button
           type="submit"
           disabled={submitting}
-          className="mt-6 w-full rounded-lg bg-sky-500 px-4 py-2 text-sm font-semibold text-slate-950 disabled:opacity-50"
+          className="lb-btn lb-btn-primary mt-6 w-full"
         >
-          {submitting ? "Memproses…" : "Masuk"}
+          {submitting ? t("loading") : t("signIn")}
         </button>
       </form>
     </main>

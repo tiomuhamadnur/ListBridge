@@ -1,12 +1,14 @@
 import { Navigate, Outlet } from "react-router-dom";
 import { useAuth } from "./AuthProvider";
+import { usePreferences } from "./PreferencesProvider";
 
 export function RequireAuth() {
   const { user, isLoading } = useAuth();
+  const { t } = usePreferences();
   if (isLoading) {
     return (
-      <main className="flex min-h-screen items-center justify-center bg-slate-950 text-slate-300">
-        Memuat sesi…
+      <main className="lb-page flex items-center justify-center">
+        {t("loading")}
       </main>
     );
   }

@@ -2,7 +2,7 @@
 
 Sinkronisasi satu arah SharePoint Online ke PostgreSQL untuk Railway Signaling & Telecommunication Maintenance. Lihat `BLUEPRINT.md` untuk spesifikasi penuh dan `docs/phase-0-summary.md` untuk status Phase 0.
 
-Status implementasi: **Phase 8 selesai (incremental sync dan reconciliation: deteksi delta, commit cursor hanya setelah sukses, recovery invalid cursor, tombstone, soft-delete setelah rekonsiliasi penuh valid; bukti acceptance fixture-backed dan verifikasi Docker lulus)**; lihat `BLUEPRINT.md:1019`. Berikutnya: Phase 9 - Scheduler, queue, retry, dan maintenance mode.
+Status implementasi: **Phase 10 selesai (Admin UI responsif dengan branding, login/dashboard, Add List wizard + Test Connection/preview, detail List & riwayat sync, users/roles/permissions, settings/maintenance/health/backup placeholder, i18n ID/EN, dan tema terang/gelap; alur Add List sampai sync tersedia dari UI, credential mentah tidak pernah ditampilkan; verifikasi Docker lulus)**; lihat `BLUEPRINT.md:1084`. Berikutnya: Phase 11 - Notifications.
 
 ## Prasyarat
 
@@ -18,7 +18,7 @@ docker compose -f compose.dev.yml up --build
 
 Akses:
 
-- Frontend placeholder dan Web/API: <http://localhost:8080>
+- Admin UI dan Web/API: <http://localhost:8080>
 - Liveness: <http://localhost:8080/api/health/live>
 - Readiness (koneksi PostgreSQL): <http://localhost:8080/api/health/ready>
 
@@ -38,7 +38,7 @@ cargo build --release
 Frontend (dari folder `frontend`):
 
 ```powershell
-npm ci
+npm ci --include=optional
 npm run typecheck
 npm run lint
 npm run format:check

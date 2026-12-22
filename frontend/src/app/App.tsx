@@ -1,20 +1,34 @@
 import { Route, Routes } from "react-router-dom";
 import { AuthProvider } from "./AuthProvider";
+import { Layout } from "./Layout";
+import { PreferencesProvider } from "./PreferencesProvider";
 import { RequireAuth } from "./RequireAuth";
 import { Home } from "../routes/Home";
 import { Login } from "../routes/Login";
+import { Connections } from "../routes/Connections";
+import { ConnectionDetail } from "../routes/ConnectionDetail";
 import { Schema } from "../routes/Schema";
+import { Users } from "../routes/Users";
+import { Settings } from "../routes/Settings";
 
 export function App() {
   return (
-    <AuthProvider>
-      <Routes>
-        <Route path="/login" element={<Login />} />
-        <Route element={<RequireAuth />}>
-          <Route path="/" element={<Home />} />
-          <Route path="/schema" element={<Schema />} />
-        </Route>
-      </Routes>
-    </AuthProvider>
+    <PreferencesProvider>
+      <AuthProvider>
+        <Routes>
+          <Route path="/login" element={<Login />} />
+          <Route element={<RequireAuth />}>
+            <Route element={<Layout />}>
+              <Route path="/" element={<Home />} />
+              <Route path="/connections" element={<Connections />} />
+              <Route path="/connections/:id" element={<ConnectionDetail />} />
+              <Route path="/schema" element={<Schema />} />
+              <Route path="/admin/users" element={<Users />} />
+              <Route path="/settings" element={<Settings />} />
+            </Route>
+          </Route>
+        </Routes>
+      </AuthProvider>
+    </PreferencesProvider>
   );
 }

@@ -12,7 +12,7 @@ use crate::repositories::sync as sync_repo;
 use crate::schema::MetadataContext;
 
 use super::full::{
-    self, FullSyncOptions, FullSyncStats, RunFinish, SyncError, apply_batch, create_run,
+    self, FullSyncOptions, FullSyncStats, RunFinish, RunOrigin, SyncError, apply_batch, create_run,
     ensure_schema_current, finish_run, load_target_mapping, qualified_table_or_err,
     quote_ident_or_err, update_progress,
 };
@@ -111,11 +111,12 @@ pub(super) fn is_invalid_delta_cursor(err: &AuthError) -> bool {
 }
 
 fn graph_error(err: &AuthError) -> SyncError {
-    let (code, message, status) = crate::connections::graph_error_sync(err);
+    let (code, message, status, retry_after_seconds) = crate::connections::graph_error_sync(err);
     SyncError {
         code,
         message,
         status,
+        retry_after_seconds,
     }
 }
 
@@ -196,26 +197,38 @@ async fn get_full_page(
 async fn start_run(
     pool: &PgPool,
     connection_id: Uuid,
-    actor_user_id: Uuid,
+    origin: RunOrigin,
     version: i32,
     run_type: &'static str,
 ) -> Result<Uuid, SyncError> {
-    let run_id = create_run(pool, connection_id, version, run_type, None).await?;
+    let run_id = create_run(pool, connection_id, version, run_type, None, origin).await?;
     let mut conn = pool.acquire().await?;
-    audit::append(
-        &mut conn,
-        Some(actor_user_id),
-        "sync.run_started",
-        Some("sharepoint_connection"),
-        Some(&connection_id.to_string()),
-        Some(&json!({
-            "run_id": run_id,
-            "trigger": "manual",
-            "run_type": run_type,
-            "schema_version": version,
-        })),
-    )
-    .await?;
+    let details = json!({
+        "run_id": run_id,
+        "trigger": origin.trigger,
+        "run_type": run_type,
+        "schema_version": version,
+    });
+    if origin.actor_user_id.is_some() {
+        audit::append(
+            &mut conn,
+            origin.actor_user_id,
+            "sync.run_started",
+            Some("sharepoint_connection"),
+            Some(&connection_id.to_string()),
+            Some(&details),
+        )
+        .await?;
+    } else {
+        audit::append_system(
+            &mut conn,
+            "sync.run_started",
+            Some("sharepoint_connection"),
+            Some(&connection_id.to_string()),
+            Some(&details),
+        )
+        .await?;
+    }
     Ok(run_id)
 }
 
@@ -389,7 +402,7 @@ async fn fail_run(
     pool: &PgPool,
     connection_id: Uuid,
     run_id: Uuid,
-    actor_user_id: Uuid,
+    origin: RunOrigin,
     stats: &FullSyncStats,
     err: &SyncError,
     finish: &RunFinish,
@@ -398,7 +411,7 @@ async fn fail_run(
         pool,
         connection_id,
         run_id,
-        actor_user_id,
+        origin,
         stats,
         Some((err.code, &err.message)),
         finish,
@@ -410,7 +423,7 @@ async fn fail_run(
 async fn reconcile_core(
     pool: &PgPool,
     connection_id: Uuid,
-    actor_user_id: Uuid,
+    origin: RunOrigin,
     context: &MetadataContext,
     client: &dyn GraphConnector,
     options: &IncrementalSyncOptions,
@@ -436,16 +449,7 @@ async fn reconcile_core(
         {
             Ok(page) => page,
             Err(err) => {
-                fail_run(
-                    pool,
-                    connection_id,
-                    run_id,
-                    actor_user_id,
-                    stats,
-                    &err,
-                    finish,
-                )
-                .await?;
+                fail_run(pool, connection_id, run_id, origin, stats, &err, finish).await?;
                 return Err(err);
             }
         };
@@ -460,16 +464,7 @@ async fn reconcile_core(
         }
         for chunk in page.items.chunks(batch_size) {
             if let Err(err) = apply_delta_chunk(pool, &mapping, chunk, stats, run_id).await {
-                fail_run(
-                    pool,
-                    connection_id,
-                    run_id,
-                    actor_user_id,
-                    stats,
-                    &err,
-                    finish,
-                )
-                .await?;
+                fail_run(pool, connection_id, run_id, origin, stats, &err, finish).await?;
                 return Err(err);
             }
         }
@@ -478,16 +473,7 @@ async fn reconcile_core(
             Some(_) => {
                 let message = format!("reconciliation exceeded page limit of {}", full::MAX_PAGES);
                 let err = SyncError::conflict("sync_page_limit_exceeded", message);
-                fail_run(
-                    pool,
-                    connection_id,
-                    run_id,
-                    actor_user_id,
-                    stats,
-                    &err,
-                    finish,
-                )
-                .await?;
+                fail_run(pool, connection_id, run_id, origin, stats, &err, finish).await?;
                 return Err(err);
             }
             None => break,
@@ -497,16 +483,7 @@ async fn reconcile_core(
     let deleted = match delete_missing_after_reconciliation(pool, &mapping, &expected_ids).await {
         Ok(deleted) => deleted,
         Err(err) => {
-            fail_run(
-                pool,
-                connection_id,
-                run_id,
-                actor_user_id,
-                stats,
-                &err,
-                finish,
-            )
-            .await?;
+            fail_run(pool, connection_id, run_id, origin, stats, &err, finish).await?;
             return Err(err);
         }
     };
@@ -529,23 +506,14 @@ async fn reconcile_core(
         }
     }
 
-    finish_run(
-        pool,
-        connection_id,
-        run_id,
-        actor_user_id,
-        stats,
-        None,
-        finish,
-    )
-    .await?;
+    finish_run(pool, connection_id, run_id, origin, stats, None, finish).await?;
     Ok(())
 }
 
 pub(super) async fn run_incremental(
     pool: &PgPool,
     connection_id: Uuid,
-    actor_user_id: Uuid,
+    origin: RunOrigin,
     context: &MetadataContext,
     client: &dyn GraphConnector,
     options: IncrementalSyncOptions,
@@ -562,7 +530,7 @@ pub(super) async fn run_incremental(
         reset_cursor: false,
         fallback_reason: None,
     };
-    let run_id = start_run(pool, connection_id, actor_user_id, mapping.version, "delta").await?;
+    let run_id = start_run(pool, connection_id, origin, mapping.version, "delta").await?;
     let mut stats = FullSyncStats::default();
 
     if state.delta_supported == Some(false) {
@@ -572,7 +540,7 @@ pub(super) async fn run_incremental(
         reconcile_core(
             pool,
             connection_id,
-            actor_user_id,
+            origin,
             context,
             client,
             &options,
@@ -604,16 +572,7 @@ pub(super) async fn run_incremental(
         Ok(Some(delta_link)) => {
             finish.delta_link = Some(delta_link);
             finish.delta_supported = Some(true);
-            finish_run(
-                pool,
-                connection_id,
-                run_id,
-                actor_user_id,
-                &stats,
-                None,
-                &finish,
-            )
-            .await?;
+            finish_run(pool, connection_id, run_id, origin, &stats, None, &finish).await?;
             Ok(IncrementalSyncResult::new(
                 run_id,
                 connection_id,
@@ -624,16 +583,7 @@ pub(super) async fn run_incremental(
         Ok(None) => {
             let message = "Microsoft Graph delta response did not include a deltaLink; cursor was not advanced";
             let err = SyncError::conflict("delta_link_missing", message);
-            fail_run(
-                pool,
-                connection_id,
-                run_id,
-                actor_user_id,
-                &stats,
-                &err,
-                &finish,
-            )
-            .await?;
+            fail_run(pool, connection_id, run_id, origin, &stats, &err, &finish).await?;
             Err(err)
         }
         Err((first_error, is_first_page)) => {
@@ -646,7 +596,7 @@ pub(super) async fn run_incremental(
                         reconcile_core(
                             pool,
                             connection_id,
-                            actor_user_id,
+                            origin,
                             context,
                             client,
                             &options,
@@ -670,7 +620,7 @@ pub(super) async fn run_incremental(
                         reconcile_core(
                             pool,
                             connection_id,
-                            actor_user_id,
+                            origin,
                             context,
                             client,
                             &options,
@@ -690,16 +640,7 @@ pub(super) async fn run_incremental(
                 }
             }
             let err = first_error.into_sync();
-            fail_run(
-                pool,
-                connection_id,
-                run_id,
-                actor_user_id,
-                &stats,
-                &err,
-                &finish,
-            )
-            .await?;
+            fail_run(pool, connection_id, run_id, origin, &stats, &err, &finish).await?;
             Err(err)
         }
     }
@@ -708,7 +649,7 @@ pub(super) async fn run_incremental(
 pub(super) async fn run_reconciliation(
     pool: &PgPool,
     connection_id: Uuid,
-    actor_user_id: Uuid,
+    origin: RunOrigin,
     context: &MetadataContext,
     client: &dyn GraphConnector,
     options: IncrementalSyncOptions,
@@ -727,7 +668,7 @@ pub(super) async fn run_reconciliation(
     let run_id = start_run(
         pool,
         connection_id,
-        actor_user_id,
+        origin,
         mapping.version,
         finish.run_type,
     )
@@ -736,7 +677,7 @@ pub(super) async fn run_reconciliation(
     reconcile_core(
         pool,
         connection_id,
-        actor_user_id,
+        origin,
         context,
         client,
         &options,

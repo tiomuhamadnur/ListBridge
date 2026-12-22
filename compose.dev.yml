@@ -47,6 +47,29 @@ services:
       timeout: 3s
       retries: 10
 
+  worker:
+    profiles: ["worker"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      DATABASE_URL: postgres://listbridge@postgres:5432/listbridge
+      LISTBRIDGE_LOG_LEVEL: info
+      LISTBRIDGE_ENCRYPTION_KEY_FILE: /tmp/app_encryption_key
+      LISTBRIDGE_ENCRYPTION_KEY_VERSION: v1
+      LISTBRIDGE_GRAPH_TENANT_ID: ${LISTBRIDGE_GRAPH_TENANT_ID:-}
+      LISTBRIDGE_GRAPH_CLIENT_ID: ${LISTBRIDGE_GRAPH_CLIENT_ID:-}
+      LISTBRIDGE_GRAPH_AUTHORITY: ${LISTBRIDGE_GRAPH_AUTHORITY:-https://login.microsoftonline.com}
+    secrets:
+      - app_encryption_key
+    entrypoint:
+      - /bin/sh
+      - -c
+      - cp /run/secrets/app_encryption_key /tmp/app_encryption_key && chmod 0400 /tmp/app_encryption_key && exec /app/listbridge worker
+    depends_on:
+      postgres:
+        condition: service_healthy
+
 volumes:
   pgdata:
 

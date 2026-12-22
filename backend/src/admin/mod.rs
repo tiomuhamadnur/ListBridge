@@ -1,9 +1,7 @@
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
-use axum::{
-    Json, Router, routing::delete, routing::get, routing::patch, routing::post, routing::put,
-};
+use axum::{Json, Router, routing::delete, routing::get, routing::patch};
 use secrecy::SecretString;
 use serde::Deserialize;
 use serde_json::json;
@@ -44,13 +42,16 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/admin/users", get(list_users).post(create_user))
         .route("/api/admin/users/{id}", patch(update_user))
-        .route("/api/admin/users/{id}/roles", post(assign_role))
+        .route(
+            "/api/admin/users/{id}/roles",
+            get(get_user_roles).post(assign_role),
+        )
         .route("/api/admin/users/{id}/roles/{role_id}", delete(remove_role))
         .route("/api/admin/roles", get(list_roles).post(create_role))
         .route("/api/admin/permissions", get(list_permissions))
         .route(
             "/api/admin/roles/{id}/permissions",
-            put(update_role_permissions),
+            get(get_role_permissions).put(update_role_permissions),
         )
 }
 
@@ -261,6 +262,24 @@ async fn assign_role(
     }
 }
 
+async fn get_user_roles(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(user_id): Path<Uuid>,
+) -> Response {
+    if let Err(resp) = require_permission(&user, "users.manage") {
+        return resp;
+    }
+    let mut conn = match state.pool.acquire().await {
+        Ok(conn) => conn,
+        Err(_) => return internal(),
+    };
+    match users::user_role_ids(&mut conn, user_id).await {
+        Ok(role_ids) => Json(json!({"role_ids":role_ids})).into_response(),
+        Err(_) => internal(),
+    }
+}
+
 async fn remove_role(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -380,6 +399,24 @@ async fn list_permissions(State(state): State<AppState>, user: AuthUser) -> Resp
     };
     match rbac::list_permissions(&mut conn).await {
         Ok(records) => Json(records).into_response(),
+        Err(_) => internal(),
+    }
+}
+
+async fn get_role_permissions(
+    State(state): State<AppState>,
+    user: AuthUser,
+    Path(role_id): Path<Uuid>,
+) -> Response {
+    if let Err(resp) = require_permission(&user, "roles.manage") {
+        return resp;
+    }
+    let mut conn = match state.pool.acquire().await {
+        Ok(conn) => conn,
+        Err(_) => return internal(),
+    };
+    match rbac::role_permission_codes(&mut conn, role_id).await {
+        Ok(permissions) => Json(json!({"permissions":permissions})).into_response(),
         Err(_) => internal(),
     }
 }

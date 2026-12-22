@@ -570,7 +570,7 @@ pub fn graph_error(err: crate::graph::AuthError) -> Response {
 
 pub fn graph_error_sync(
     err: &crate::graph::AuthError,
-) -> (&'static str, String, axum::http::StatusCode) {
+) -> (&'static str, String, axum::http::StatusCode, Option<u64>) {
     use crate::graph::AuthErrorKind as Kind;
     let (code, status) = match &err.kind {
         Kind::InvalidCredentials => (
@@ -597,7 +597,7 @@ pub fn graph_error_sync(
             ("graph_error", axum::http::StatusCode::BAD_GATEWAY)
         }
     };
-    (code, err.message.clone(), status)
+    (code, err.message.clone(), status, err.retry_after_seconds)
 }
 
 #[cfg(test)]

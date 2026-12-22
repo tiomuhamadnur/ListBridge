@@ -71,11 +71,37 @@ pub struct FullSyncResult {
     pub stats: FullSyncStats,
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct RunOrigin {
+    pub actor_user_id: Option<Uuid>,
+    pub trigger: &'static str,
+    pub job_id: Option<Uuid>,
+}
+
+impl RunOrigin {
+    pub fn manual(user_id: Uuid) -> Self {
+        Self {
+            actor_user_id: Some(user_id),
+            trigger: "manual",
+            job_id: None,
+        }
+    }
+
+    pub fn scheduled(job_id: Uuid) -> Self {
+        Self {
+            actor_user_id: None,
+            trigger: "scheduled",
+            job_id: Some(job_id),
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct SyncError {
     pub code: &'static str,
     pub message: String,
     pub status: axum::http::StatusCode,
+    pub retry_after_seconds: Option<u64>,
 }
 
 impl SyncError {
@@ -84,6 +110,7 @@ impl SyncError {
             code,
             message: message.into(),
             status: axum::http::StatusCode::BAD_REQUEST,
+            retry_after_seconds: None,
         }
     }
 
@@ -92,6 +119,7 @@ impl SyncError {
             code,
             message: message.into(),
             status: axum::http::StatusCode::CONFLICT,
+            retry_after_seconds: None,
         }
     }
 
@@ -100,6 +128,7 @@ impl SyncError {
             code: "sync_internal_error",
             message: message.into(),
             status: axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+            retry_after_seconds: None,
         }
     }
 }
@@ -110,6 +139,7 @@ impl From<crate::schema::SchemaError> for SyncError {
             code: error.code,
             message: error.message,
             status: error.status,
+            retry_after_seconds: None,
         }
     }
 }
@@ -556,15 +586,18 @@ pub(super) async fn create_run(
     schema_version: i32,
     run_type: &'static str,
     fallback_reason: Option<&'static str>,
+    origin: RunOrigin,
 ) -> Result<Uuid, SyncError> {
     match sqlx::query_scalar::<_, Uuid>(
         r#"
-        INSERT INTO sync_runs (connection_id, status, trigger, schema_version, run_type, fallback_reason)
-        VALUES ($1, 'running', 'manual', $2, $3, $4)
+        INSERT INTO sync_runs (connection_id, job_id, status, trigger, schema_version, run_type, fallback_reason)
+        VALUES ($1, $2, 'running', $3, $4, $5, $6)
         RETURNING id
         "#,
     )
     .bind(connection_id)
+    .bind(origin.job_id)
+    .bind(origin.trigger)
     .bind(schema_version)
     .bind(run_type)
     .bind(fallback_reason)
@@ -649,7 +682,7 @@ pub(super) async fn finish_run(
     pool: &PgPool,
     connection_id: Uuid,
     run_id: Uuid,
-    actor_user_id: Uuid,
+    origin: RunOrigin,
     stats: &FullSyncStats,
     error: Option<(&str, &str)>,
     finish: &RunFinish,
@@ -722,34 +755,48 @@ pub(super) async fn finish_run(
         .execute(&mut *tx)
         .await?;
     }
-    audit::append(
-        &mut tx,
-        Some(actor_user_id),
-        if error.is_some() {
-            "sync.run_failed"
-        } else {
-            "sync.run_succeeded"
-        },
-        Some("sharepoint_connection"),
-        Some(&connection_id.to_string()),
-        Some(&json!({
-            "run_id": run_id,
-            "run_type": finish.run_type,
-            "status": status,
-            "items_read": stats.items_read,
-            "items_inserted": stats.items_inserted,
-            "items_updated": stats.items_updated,
-            "items_deleted": stats.items_deleted,
-            "items_skipped": stats.items_skipped,
-            "pages_read": stats.pages_read,
-            "batches_applied": stats.batches_applied,
-            "retry_count": stats.retry_count,
-            "throttling_count": stats.throttling_count,
-            "fallback_reason": finish.fallback_reason,
-            "error_code": error.map(|(code, _)| code),
-        })),
-    )
-    .await?;
+    let audit_action = if error.is_some() {
+        "sync.run_failed"
+    } else {
+        "sync.run_succeeded"
+    };
+    let audit_details = json!({
+        "run_id": run_id,
+        "trigger": origin.trigger,
+        "run_type": finish.run_type,
+        "status": status,
+        "items_read": stats.items_read,
+        "items_inserted": stats.items_inserted,
+        "items_updated": stats.items_updated,
+        "items_deleted": stats.items_deleted,
+        "items_skipped": stats.items_skipped,
+        "pages_read": stats.pages_read,
+        "batches_applied": stats.batches_applied,
+        "retry_count": stats.retry_count,
+        "throttling_count": stats.throttling_count,
+        "fallback_reason": finish.fallback_reason,
+        "error_code": error.map(|(code, _)| code),
+    });
+    if origin.actor_user_id.is_some() {
+        audit::append(
+            &mut tx,
+            origin.actor_user_id,
+            audit_action,
+            Some("sharepoint_connection"),
+            Some(&connection_id.to_string()),
+            Some(&audit_details),
+        )
+        .await?;
+    } else {
+        audit::append_system(
+            &mut tx,
+            audit_action,
+            Some("sharepoint_connection"),
+            Some(&connection_id.to_string()),
+            Some(&audit_details),
+        )
+        .await?;
+    }
     tx.commit().await?;
     Ok(())
 }
@@ -795,7 +842,7 @@ pub(super) async fn apply_batch(
 pub(crate) async fn run_full_sync(
     pool: &PgPool,
     connection_id: Uuid,
-    actor_user_id: Uuid,
+    origin: RunOrigin,
     context: &MetadataContext,
     client: &dyn GraphConnector,
     options: FullSyncOptions,
@@ -803,17 +850,42 @@ pub(crate) async fn run_full_sync(
     let mapping = load_target_mapping(pool, connection_id).await?;
     ensure_schema_current(pool, connection_id, context, &mapping).await?;
     let finish = RunFinish::full();
-    let run_id = create_run(pool, connection_id, mapping.version, finish.run_type, None).await?;
-    let mut conn = pool.acquire().await?;
-    audit::append(
-        &mut conn,
-        Some(actor_user_id),
-        "sync.run_started",
-        Some("sharepoint_connection"),
-        Some(&connection_id.to_string()),
-        Some(&json!({"run_id": run_id, "trigger": "manual", "run_type": finish.run_type, "schema_version": mapping.version})),
+    let run_id = create_run(
+        pool,
+        connection_id,
+        mapping.version,
+        finish.run_type,
+        None,
+        origin,
     )
     .await?;
+    let mut conn = pool.acquire().await?;
+    let started_details = json!({
+        "run_id": run_id,
+        "trigger": origin.trigger,
+        "run_type": finish.run_type,
+        "schema_version": mapping.version,
+    });
+    if origin.actor_user_id.is_some() {
+        audit::append(
+            &mut conn,
+            origin.actor_user_id,
+            "sync.run_started",
+            Some("sharepoint_connection"),
+            Some(&connection_id.to_string()),
+            Some(&started_details),
+        )
+        .await?;
+    } else {
+        audit::append_system(
+            &mut conn,
+            "sync.run_started",
+            Some("sharepoint_connection"),
+            Some(&connection_id.to_string()),
+            Some(&started_details),
+        )
+        .await?;
+    }
     drop(conn);
 
     let (page_size, batch_size) = options.bounded();
@@ -833,12 +905,13 @@ pub(crate) async fn run_full_sync(
         {
             Ok(page) => page,
             Err(err) => {
-                let (code, message, status) = crate::connections::graph_error_sync(&err);
+                let (code, message, status, retry_after_seconds) =
+                    crate::connections::graph_error_sync(&err);
                 finish_run(
                     pool,
                     connection_id,
                     run_id,
-                    actor_user_id,
+                    origin,
                     &stats,
                     Some((code, &message)),
                     &finish,
@@ -848,6 +921,7 @@ pub(crate) async fn run_full_sync(
                     code,
                     message,
                     status,
+                    retry_after_seconds,
                 });
             }
         };
@@ -870,7 +944,7 @@ pub(crate) async fn run_full_sync(
                         pool,
                         connection_id,
                         run_id,
-                        actor_user_id,
+                        origin,
                         &stats,
                         Some((err.code, &err.message)),
                         &finish,
@@ -889,7 +963,7 @@ pub(crate) async fn run_full_sync(
                     pool,
                     connection_id,
                     run_id,
-                    actor_user_id,
+                    origin,
                     &stats,
                     Some(("sync_page_limit_exceeded", &message)),
                     &finish,
@@ -901,16 +975,7 @@ pub(crate) async fn run_full_sync(
         }
     }
 
-    finish_run(
-        pool,
-        connection_id,
-        run_id,
-        actor_user_id,
-        &stats,
-        None,
-        &finish,
-    )
-    .await?;
+    finish_run(pool, connection_id, run_id, origin, &stats, None, &finish).await?;
     Ok(FullSyncResult {
         run_id,
         status: "success",

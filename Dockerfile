@@ -1,7 +1,7 @@
 FROM node:22.24.0-bookworm-slim AS frontend-builder
 WORKDIR /frontend
 COPY frontend/package.json frontend/package-lock.json* ./
-RUN npm ci
+RUN npm ci --include=optional
 COPY frontend/ ./
 RUN npm run build
 

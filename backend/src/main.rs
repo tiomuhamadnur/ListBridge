@@ -54,8 +54,11 @@ async fn run_web(config: &Config) -> Result<(), Box<dyn Error>> {
 async fn run_worker(config: &Config) -> Result<(), Box<dyn Error>> {
     let pool = db::connect(&config.database_url).await?;
     db::migrate(&pool).await?;
-    tracing::info!("worker role skeleton active; job processing starts in Phase 9");
-    shutdown_signal().await;
+    let encryption_key = Arc::new(security::load_encryption_key(config)?);
+    let state = listbridge::sync::queue::worker_state(pool.clone(), config, encryption_key);
+    let worker_id = format!("worker-{}", uuid::Uuid::new_v4());
+    tracing::info!(worker_id = %worker_id, "sync worker started");
+    listbridge::sync::queue::run_worker_loop(pool, state, worker_id, shutdown_signal()).await;
     Ok(())
 }
 

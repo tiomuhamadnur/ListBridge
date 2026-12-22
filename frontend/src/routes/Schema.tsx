@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "../app/AuthProvider";
+import { usePreferences } from "../app/PreferencesProvider";
 import {
   ALLOWED_TARGET_TYPES,
   buildPlanRequest,
@@ -36,7 +37,10 @@ function updateDraft(
 }
 
 export function Schema() {
-  const { user, csrfToken, logout } = useAuth();
+  const { user, csrfToken } = useAuth();
+  const { t } = usePreferences();
+  const [searchParams] = useSearchParams();
+  const requestedConnectionId = searchParams.get("connection_id") ?? "";
   const canManage = user?.permissions.includes("schema.manage") ?? false;
   const connectionsQuery = useQuery({
     queryKey: ["connections"],
@@ -55,10 +59,12 @@ export function Schema() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    if (!connectionId && connectionsQuery.data?.length) {
+    if (requestedConnectionId) {
+      setConnectionId(requestedConnectionId);
+    } else if (!connectionId && connectionsQuery.data?.length) {
       setConnectionId(connectionsQuery.data[0].id);
     }
-  }, [connectionId, connectionsQuery.data]);
+  }, [connectionId, connectionsQuery.data, requestedConnectionId]);
 
   const loadBaseline = useCallback(async (id: string) => {
     setBusy(true);
@@ -105,9 +111,9 @@ export function Schema() {
         setBaseline(result);
         setTargetTable(result.target_table);
         setDrafts(draftsFromPlan(result));
-        setNotice("Schema berhasil diterapkan.");
+        setNotice(t("settingsSaved"));
       } else {
-        setNotice("Preview diperbarui. Periksa DDL sebelum menerapkan.");
+        setNotice(t("previewSuccess"));
       }
     } catch (caught) {
       setError(errorMessage(caught));
@@ -119,47 +125,28 @@ export function Schema() {
   const connections = connectionsQuery.data ?? [];
 
   return (
-    <main className="min-h-screen bg-slate-950 p-6 text-slate-100">
-      <section className="mx-auto w-full max-w-6xl rounded-2xl border border-slate-700 bg-slate-900 p-8 shadow-xl">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-widest text-sky-400">
-              ListBridge
-            </p>
-            <h1 className="mt-2 text-2xl font-bold">
-              Column mapping &amp; schema
-            </h1>
-          </div>
-          <div className="flex items-center gap-3 text-sm">
-            <Link to="/" className="text-sky-400 hover:underline">
-              Beranda
-            </Link>
-            <button
-              type="button"
-              onClick={() => void logout()}
-              className="rounded-lg border border-slate-600 px-4 py-2 text-slate-200"
-            >
-              Keluar
-            </button>
-          </div>
-        </div>
+    <div className="space-y-6">
+      <div>
+        <p className="text-xs font-semibold uppercase tracking-widest text-[var(--lb-accent)]">
+          {t("appName")}
+        </p>
+        <h1 className="mt-2 text-2xl font-bold">{t("schema")}</h1>
+      </div>
 
+      <section className="lb-card p-5 sm:p-8">
         {!canManage ? (
-          <p className="mt-6 text-sm text-amber-300">
-            Permission schema.manage diperlukan untuk melihat atau mengubah
-            schema.
-          </p>
+          <p className="lb-alert-warn">{t("permissionsRequired")}</p>
         ) : (
           <>
-            <div className="mt-6 grid gap-4 sm:grid-cols-2">
-              <label className="block text-sm">
-                <span className="text-slate-300">Koneksi SharePoint</span>
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="lb-label">
+                {t("connections")}
                 <select
                   value={connectionId}
                   onChange={(event) => setConnectionId(event.target.value)}
-                  className="mt-2 w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-slate-100"
+                  className="lb-input"
                 >
-                  <option value="">Pilih koneksi…</option>
+                  <option value="">{t("connections")}…</option>
                   {connections.map((connection) => (
                     <option key={connection.id} value={connection.id}>
                       {connection.name} ({connection.list_id})
@@ -167,68 +154,50 @@ export function Schema() {
                   ))}
                 </select>
               </label>
-              <label className="block text-sm">
-                <span className="text-slate-300">Target table</span>
+              <label className="lb-label">
+                {t("targetTable")}
                 <input
                   value={targetTable}
                   onChange={(event) => setTargetTable(event.target.value)}
                   disabled={!baseline || busy}
-                  className="mt-2 w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 font-mono text-slate-100 disabled:opacity-50"
+                  className="lb-input font-mono"
                 />
               </label>
             </div>
 
             {connectionsQuery.isError ? (
-              <p className="mt-6 text-sm text-rose-300">
+              <p className="lb-alert-error mt-6">
                 {errorMessage(connectionsQuery.error)}
               </p>
             ) : null}
-            {error ? (
-              <p className="mt-6 rounded-lg border border-rose-700 bg-rose-950/40 px-4 py-3 text-sm text-rose-200">
-                {error}
-              </p>
-            ) : null}
-            {notice ? (
-              <p className="mt-6 rounded-lg border border-sky-700 bg-sky-950/40 px-4 py-3 text-sm text-sky-200">
-                {notice}
-              </p>
-            ) : null}
+            {error ? <p className="lb-alert-error mt-6">{error}</p> : null}
+            {notice ? <p className="lb-alert-ok mt-6">{notice}</p> : null}
 
             {plan ? (
               <>
-                <div className="mt-6 flex flex-wrap gap-3 text-xs text-slate-300">
-                  <span className="rounded-md bg-slate-800 px-3 py-1">
-                    version {plan.version}
-                  </span>
-                  <span className="rounded-md bg-slate-800 px-3 py-1">
+                <div className="mt-6 flex flex-wrap gap-3 text-xs lb-muted">
+                  <span className="lb-badge">version {plan.version}</span>
+                  <span className="lb-badge">
                     {plan.target_schema}.{plan.target_table}
                   </span>
-                  <span className="rounded-md bg-slate-800 px-3 py-1">
-                    metadata {plan.metadata_column_count} kolom
+                  <span className="lb-badge">
+                    {t("columns")}: {plan.metadata_column_count}
                   </span>
-                  <span
-                    className={`rounded-md px-3 py-1 ${
-                      plan.metadata_complete
-                        ? "bg-emerald-900/60 text-emerald-200"
-                        : "bg-amber-900/60 text-amber-200"
-                    }`}
-                  >
-                    {plan.metadata_complete
-                      ? "metadata lengkap"
-                      : "metadata tidak lengkap"}
+                  <span className="lb-badge">
+                    {plan.metadata_complete ? t("active") : t("inactive")}
                   </span>
                 </div>
 
-                <div className="mt-6 overflow-x-auto rounded-xl border border-slate-700">
-                  <table className="w-full text-left text-sm">
-                    <thead className="bg-slate-800 text-xs uppercase text-slate-400">
+                <div className="mt-6 overflow-x-auto rounded-xl border border-[var(--lb-border)]">
+                  <table className="lb-table">
+                    <thead>
                       <tr>
-                        <th className="px-4 py-3">Graph field</th>
-                        <th className="px-4 py-3">Tipe Graph</th>
-                        <th className="px-4 py-3">Aksi</th>
-                        <th className="px-4 py-3">Target column</th>
-                        <th className="px-4 py-3">Target type</th>
-                        <th className="px-4 py-3">Sensitif</th>
+                        <th>Graph field</th>
+                        <th>Tipe Graph</th>
+                        <th>Aksi</th>
+                        <th>Target column</th>
+                        <th>Target type</th>
+                        <th>Sensitif</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -238,20 +207,17 @@ export function Schema() {
                             item.graph_field_name === draft.graph_field_name,
                         );
                         return (
-                          <tr
-                            key={draft.graph_field_name}
-                            className="border-t border-slate-700"
-                          >
-                            <td className="px-4 py-3 font-mono text-xs">
+                          <tr key={draft.graph_field_name}>
+                            <td className="font-mono text-xs">
                               {draft.graph_field_name}
                             </td>
-                            <td className="px-4 py-3 text-slate-400">
+                            <td className="lb-muted">
                               {column?.graph_type ?? ""}
                             </td>
-                            <td className="px-4 py-3 text-xs text-sky-300">
+                            <td className="text-xs lb-link">
                               {column?.action ?? ""}
                             </td>
-                            <td className="px-4 py-3">
+                            <td>
                               <input
                                 value={draft.target_column_name}
                                 disabled={busy}
@@ -266,10 +232,10 @@ export function Schema() {
                                     ),
                                   )
                                 }
-                                className="w-full rounded-md border border-slate-600 bg-slate-800 px-2 py-1 font-mono text-xs disabled:opacity-50"
+                                className="lb-input mt-0 py-1 font-mono text-xs"
                               />
                             </td>
-                            <td className="px-4 py-3">
+                            <td>
                               <select
                                 value={draft.target_type}
                                 disabled={busy}
@@ -284,7 +250,7 @@ export function Schema() {
                                     ),
                                   )
                                 }
-                                className="w-full rounded-md border border-slate-600 bg-slate-800 px-2 py-1 font-mono text-xs disabled:opacity-50"
+                                className="lb-input mt-0 py-1 font-mono text-xs"
                               >
                                 {ALLOWED_TARGET_TYPES.map((type) => (
                                   <option key={type} value={type}>
@@ -293,7 +259,7 @@ export function Schema() {
                                 ))}
                               </select>
                             </td>
-                            <td className="px-4 py-3 text-center">
+                            <td className="text-center">
                               <input
                                 type="checkbox"
                                 checked={draft.is_sensitive}
@@ -309,7 +275,7 @@ export function Schema() {
                                     ),
                                   )
                                 }
-                                className="accent-sky-400"
+                                className="accent-[var(--lb-accent)]"
                               />
                             </td>
                           </tr>
@@ -320,30 +286,31 @@ export function Schema() {
                 </div>
 
                 {plan.warnings.length ? (
-                  <ul className="mt-4 list-disc pl-6 text-xs text-amber-300">
+                  <ul
+                    className="mt-4 list-disc pl-6 text-xs"
+                    style={{ color: "var(--lb-warn)" }}
+                  >
                     {plan.warnings.map((warning) => (
                       <li key={warning}>{warning}</li>
                     ))}
                   </ul>
                 ) : null}
 
-                <div className="mt-6 rounded-xl border border-slate-700 bg-slate-950/60 p-4">
-                  <h2 className="text-sm font-semibold text-slate-200">
-                    DDL yang akan dijalankan ({plan.ddl.length})
+                <div className="lb-card mt-6 p-4">
+                  <h2 className="text-sm font-semibold">
+                    DDL ({plan.ddl.length})
                   </h2>
                   {plan.ddl.length ? (
-                    <ul className="mt-3 space-y-2 font-mono text-xs text-slate-300">
+                    <ul className="mt-3 space-y-2 font-mono text-xs">
                       {plan.ddl.map((step, index) => (
                         <li key={`${step.operation}-${index}`}>
-                          <span className="text-sky-400">{step.operation}</span>{" "}
+                          <span className="lb-link">{step.operation}</span>{" "}
                           {step.sql}
                         </li>
                       ))}
                     </ul>
                   ) : (
-                    <p className="mt-3 text-xs text-slate-500">
-                      Tidak ada perubahan DDL.
-                    </p>
+                    <p className="mt-3 text-xs lb-muted">-</p>
                   )}
                 </div>
 
@@ -352,30 +319,28 @@ export function Schema() {
                     type="button"
                     disabled={busy}
                     onClick={() => void run("preview")}
-                    className="rounded-lg border border-sky-500 px-4 py-2 text-sm text-sky-300 disabled:opacity-50"
+                    className="lb-btn"
                   >
-                    Preview mapping
+                    {t("previewMapping")}
                   </button>
                   <button
                     type="button"
                     disabled={busy}
                     onClick={() => void run("apply")}
-                    className="rounded-lg bg-sky-600 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+                    className="lb-btn lb-btn-primary"
                   >
-                    Terapkan schema
+                    {t("applySchema")}
                   </button>
                 </div>
               </>
             ) : (
-              <p className="mt-6 text-sm text-slate-400">
-                {busy
-                  ? "Memuat metadata schema…"
-                  : "Pilih koneksi untuk memuat mapping kolom."}
+              <p className="mt-6 text-sm lb-muted">
+                {busy ? t("loading") : t("noConnections")}
               </p>
             )}
           </>
         )}
       </section>
-    </main>
+    </div>
   );
 }
