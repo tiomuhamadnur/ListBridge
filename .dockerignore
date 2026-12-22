@@ -1,0 +1,16 @@
+.git
+.env
+.env.*
+!.env.example
+!.env.prod.example
+**/node_modules
+**/dist
+**/target
+**/__pycache__
+*.log
+spikes/phase-0/evidence
+deploy/secrets
+*.key
+*.pem
+*.dump
+*.sql.gz

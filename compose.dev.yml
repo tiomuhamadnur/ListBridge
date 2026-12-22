@@ -1,0 +1,55 @@
+name: listbridge-dev
+
+services:
+  postgres:
+    image: postgres:16.16-alpine3.25
+    environment:
+      POSTGRES_DB: listbridge
+      POSTGRES_USER: listbridge
+      POSTGRES_HOST_AUTH_METHOD: trust
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U listbridge -d listbridge"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      DATABASE_URL: postgres://listbridge@postgres:5432/listbridge
+      LISTBRIDGE_HTTP_ADDR: 0.0.0.0:8080
+      LISTBRIDGE_LOG_LEVEL: info
+      LISTBRIDGE_STATIC_DIR: /app/frontend/dist
+      LISTBRIDGE_CORS_ALLOWED_ORIGINS: http://localhost:8080
+      LISTBRIDGE_ENCRYPTION_KEY_FILE: /tmp/app_encryption_key
+      LISTBRIDGE_ENCRYPTION_KEY_VERSION: v1
+      LISTBRIDGE_GRAPH_TENANT_ID: ${LISTBRIDGE_GRAPH_TENANT_ID:-}
+      LISTBRIDGE_GRAPH_CLIENT_ID: ${LISTBRIDGE_GRAPH_CLIENT_ID:-}
+      LISTBRIDGE_GRAPH_AUTHORITY: ${LISTBRIDGE_GRAPH_AUTHORITY:-https://login.microsoftonline.com}
+    secrets:
+      - app_encryption_key
+    entrypoint:
+      - /bin/sh
+      - -c
+      - cp /run/secrets/app_encryption_key /tmp/app_encryption_key && chmod 0400 /tmp/app_encryption_key && exec /app/listbridge web
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/api/health/live"]
+      interval: 15s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  pgdata:
+
+secrets:
+  app_encryption_key:
+    file: ./deploy/secrets/app_encryption_key.txt
