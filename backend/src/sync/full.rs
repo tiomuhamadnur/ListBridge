@@ -716,6 +716,11 @@ pub(super) async fn finish_run(
     .execute(&mut *tx)
     .await?;
     sync_repo::ensure_state(&mut tx, connection_id).await?;
+    let previous_failures: i32 =
+        sqlx::query_scalar("SELECT consecutive_failures FROM sync_states WHERE connection_id = $1")
+            .bind(connection_id)
+            .fetch_one(&mut *tx)
+            .await?;
     if error.is_none() {
         let new_cursor = if finish.reset_cursor {
             None
@@ -753,6 +758,27 @@ pub(super) async fn finish_run(
         .bind(connection_id)
         .bind(finish.delta_supported)
         .execute(&mut *tx)
+        .await?;
+    }
+    if let Some((code, _)) = error {
+        crate::notifications::enqueue_sync_event(
+            &mut tx,
+            connection_id,
+            run_id,
+            "sync.failed",
+            "error",
+            Some(code),
+        )
+        .await?;
+    } else if previous_failures > 0 {
+        crate::notifications::enqueue_sync_event(
+            &mut tx,
+            connection_id,
+            run_id,
+            "sync.recovered",
+            "info",
+            None,
+        )
         .await?;
     }
     let audit_action = if error.is_some() {

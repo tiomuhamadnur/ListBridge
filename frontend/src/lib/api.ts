@@ -386,6 +386,138 @@ export function runSync(
   );
 }
 
+export interface NotificationChannel {
+  id: string;
+  name: string;
+  channel_type: "email" | "webhook" | string;
+  is_enabled: boolean;
+  config_summary: Record<string, unknown>;
+  created_at: string;
+  updated_at: string;
+  last_tested_at: string | null;
+  last_test_status: string | null;
+}
+
+export interface NotificationEvent {
+  id: string;
+  channel_id: string | null;
+  channel_name: string | null;
+  event_type: string;
+  severity: string;
+  status: string;
+  attempts: number;
+  last_error: string | null;
+  created_at: string;
+  sent_at: string | null;
+}
+
+export interface NotificationChannelInput {
+  name: string;
+  channel_type: "email" | "webhook";
+  config: Record<string, unknown>;
+  is_enabled?: boolean;
+}
+
+export interface RetentionSettings {
+  audit_days: number;
+  notification_days: number;
+  sync_days: number;
+  session_days: number;
+}
+
+export interface HousekeepingReport {
+  trigger: string;
+  ran_at: string;
+  retention: RetentionSettings;
+  audit_logs_deleted: number;
+  notification_events_deleted: number;
+  sync_runs_deleted: number;
+  sessions_deleted: number;
+  login_attempts_deleted: number;
+}
+
+export function fetchNotificationChannels(): Promise<NotificationChannel[]> {
+  return apiRequest<NotificationChannel[]>("/api/notifications/channels");
+}
+
+export function createNotificationChannel(
+  input: NotificationChannelInput,
+  csrfToken: string | null,
+): Promise<{ id: string }> {
+  return apiRequest<{ id: string }>("/api/notifications/channels", {
+    method: "POST",
+    body: input,
+    csrfToken,
+  });
+}
+
+export function updateNotificationChannel(
+  id: string,
+  input: { name?: string; is_enabled?: boolean },
+  csrfToken: string | null,
+): Promise<{ ok: boolean }> {
+  return apiRequest<{ ok: boolean }>(`/api/notifications/channels/${id}`, {
+    method: "PUT",
+    body: input,
+    csrfToken,
+  });
+}
+
+export function deleteNotificationChannel(
+  id: string,
+  csrfToken: string | null,
+): Promise<{ ok: boolean }> {
+  return apiRequest<{ ok: boolean }>(`/api/notifications/channels/${id}`, {
+    method: "DELETE",
+    csrfToken,
+  });
+}
+
+export function testNotificationChannel(
+  id: string,
+  csrfToken: string | null,
+): Promise<{ event_id: string }> {
+  return apiRequest<{ event_id: string }>(
+    `/api/notifications/channels/${id}/test`,
+    { method: "POST", csrfToken },
+  );
+}
+
+export function fetchNotificationEvents(
+  limit = 20,
+): Promise<NotificationEvent[]> {
+  return apiRequest<NotificationEvent[]>(
+    `/api/notifications/events?limit=${limit}`,
+  );
+}
+
+export function fetchRetention(): Promise<RetentionSettings> {
+  return apiRequest<RetentionSettings>("/api/settings/retention");
+}
+
+export function updateRetention(
+  input: RetentionSettings,
+  csrfToken: string | null,
+): Promise<RetentionSettings> {
+  return apiRequest<RetentionSettings>("/api/settings/retention", {
+    method: "PUT",
+    body: input,
+    csrfToken,
+  });
+}
+
+export function runHousekeeping(csrfToken: string | null): Promise<{
+  ok: boolean;
+  skipped: boolean;
+  report: HousekeepingReport | null;
+}> {
+  return apiRequest<{
+    ok: boolean;
+    skipped: boolean;
+    report: HousekeepingReport | null;
+  }>("/api/settings/housekeeping/run", { method: "POST", csrfToken });
+}
+
 export function fetchMaintenance(): Promise<MaintenanceSettings> {
   return apiRequest<MaintenanceSettings>("/api/admin/maintenance");
 }

@@ -1135,6 +1135,26 @@ failure/recovery terkirim ke channel yang aktif. - Retensi hanya
 menghapus data log/event yang ditentukan. - Data hasil sinkronisasi
 tidak terhapus oleh housekeeping log.
 
+Status: SELESAI (2026-12-23). Implementasi utama:
+`backend/migrations/0011_notifications_housekeeping.sql`,
+`backend/src/notifications/mod.rs`, `backend/src/housekeeping/mod.rs`,
+`backend/src/sync/full.rs` (event gagal/pulih), `backend/src/sync/queue.rs`
+(worker notifikasi + housekeeping),
+`frontend/src/components/NotificationChannels.tsx`,
+`frontend/src/components/RetentionSettings.tsx`,
+`frontend/src/routes/Settings.tsx`, dan
+`backend/tests/phase11_notifications_housekeeping_integration.rs`.
+Adapter email memakai `lettre` dan webhook memakai HTTP; konfigurasi channel
+disimpan terenkripsi dengan `EncryptedCredential` dan tidak pernah
+dikembalikan mentah. Queue memakai klaim atomik, retry backoff, dan dedupe
+per channel/event/run. Housekeeping menghapus audit, event notifikasi
+terkirim/gagal, riwayat sync, sesi, dan login attempt lama sesuai retensi;
+tabel data hasil sinkronisasi tidak disentuh. Verifikasi: `cargo fmt`,
+`cargo clippy -D warnings`, 74 unit test, 22 integration test ignored
+(21 di DB bersama + 1 empty-DB terpisah), semua frontend checks (16 unit
+test), rebuild Compose, dan smoke API notifikasi/retensi/housekeeping lolos
+di Docker.
+
 ### Phase 12 --- Backup, hardening, dan release
 
 Tasks: - Manual backup melalui UI. - Checksum dan download

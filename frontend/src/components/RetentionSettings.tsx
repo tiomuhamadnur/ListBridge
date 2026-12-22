@@ -1,0 +1,149 @@
+import { useEffect, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useAuth } from "../app/AuthProvider";
+import { usePreferences } from "../app/PreferencesProvider";
+import {
+  fetchRetention,
+  runHousekeeping,
+  updateRetention,
+  type HousekeepingReport,
+  type RetentionSettings as RetentionValues,
+} from "../lib/api";
+
+function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : "request_failed";
+}
+
+const defaults: RetentionValues = {
+  audit_days: 90,
+  notification_days: 30,
+  sync_days: 30,
+  session_days: 30,
+};
+
+export function RetentionSettings() {
+  const { csrfToken, user } = useAuth();
+  const { t } = usePreferences();
+  const queryClient = useQueryClient();
+  const canManage = user?.permissions.includes("settings.manage") ?? false;
+  const retention = useQuery({
+    queryKey: ["retention"],
+    queryFn: fetchRetention,
+    enabled: canManage,
+  });
+  const [values, setValues] = useState<RetentionValues>(defaults);
+  const [busy, setBusy] = useState<"save" | "run" | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [report, setReport] = useState<HousekeepingReport | null>(null);
+
+  useEffect(() => {
+    if (retention.data) {
+      setValues(retention.data);
+    }
+  }, [retention.data]);
+
+  async function save() {
+    setBusy("save");
+    setError(null);
+    setNotice(null);
+    try {
+      await updateRetention(values, csrfToken);
+      setNotice(t("retentionSaved"));
+      await queryClient.invalidateQueries({ queryKey: ["retention"] });
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function run() {
+    setBusy("run");
+    setError(null);
+    setNotice(null);
+    try {
+      const result = await runHousekeeping(csrfToken);
+      setReport(result.report);
+      setNotice(
+        result.skipped ? t("housekeepingSkipped") : t("housekeepingDone"),
+      );
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  if (!canManage) {
+    return (
+      <section className="lb-card p-5">
+        <h2 className="text-lg font-semibold">{t("retention")}</h2>
+        <p className="mt-4 text-sm lb-muted">{t("permissionsRequired")}</p>
+      </section>
+    );
+  }
+
+  const fields: { key: keyof RetentionValues; label: string }[] = [
+    { key: "audit_days", label: t("auditRetentionDays") },
+    { key: "notification_days", label: t("notificationRetentionDays") },
+    { key: "sync_days", label: t("syncRetentionDays") },
+    { key: "session_days", label: t("sessionRetentionDays") },
+  ];
+
+  return (
+    <section className="lb-card p-5">
+      <h2 className="text-lg font-semibold">{t("retention")}</h2>
+      {error ? <p className="lb-alert-error mt-4">{error}</p> : null}
+      {notice ? <p className="lb-alert-ok mt-4">{notice}</p> : null}
+      {report ? (
+        <p className="mt-3 text-xs lb-muted">
+          audit_logs_deleted: {report.audit_logs_deleted} ·
+          notification_events_deleted: {report.notification_events_deleted} ·
+          sync_runs_deleted: {report.sync_runs_deleted} · sessions_deleted:{" "}
+          {report.sessions_deleted}
+        </p>
+      ) : null}
+      <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        {fields.map((field) => (
+          <label key={field.key} className="lb-label">
+            {field.label}
+            <input
+              type="number"
+              min={1}
+              max={3650}
+              disabled={busy !== null || retention.isPending}
+              value={values[field.key]}
+              onChange={(event) =>
+                setValues((current) => ({
+                  ...current,
+                  [field.key]: Number(event.target.value),
+                }))
+              }
+              className="lb-input"
+            />
+          </label>
+        ))}
+      </div>
+      <p className="mt-3 text-xs lb-muted">{t("retentionHint")}</p>
+      <div className="mt-4 flex flex-wrap gap-2">
+        <button
+          type="button"
+          onClick={() => void save()}
+          disabled={busy !== null}
+          className="lb-btn lb-btn-primary"
+        >
+          {busy === "save" ? t("loading") : t("saveRetention")}
+        </button>
+        <button
+          type="button"
+          onClick={() => void run()}
+          disabled={busy !== null}
+          className="lb-btn"
+        >
+          {busy === "run" ? t("loading") : t("runHousekeeping")}
+        </button>
+      </div>
+    </section>
+  );
+}

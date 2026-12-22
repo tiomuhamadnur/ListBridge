@@ -16,6 +16,8 @@ use crate::admin;
 use crate::auth::{self, AuthState};
 use crate::connections;
 use crate::data;
+use crate::housekeeping;
+use crate::notifications;
 use crate::schema;
 use crate::security::EncryptionKey;
 use crate::sync;
@@ -124,6 +126,8 @@ pub fn routes_with_graph_base(
         .merge(admin::routes())
         .merge(connections::routes())
         .merge(data::routes())
+        .merge(notifications::routes())
+        .merge(housekeeping::routes())
         .merge(schema::routes())
         .merge(sync::routes())
         .with_state(state)

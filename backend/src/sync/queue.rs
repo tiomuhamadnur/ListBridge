@@ -12,6 +12,8 @@ use uuid::Uuid;
 use crate::auth::AppState;
 use crate::connections::graph_client_for_connection;
 use crate::graph::DEFAULT_GRAPH_BASE;
+use crate::housekeeping;
+use crate::notifications::{self, NotificationWorker};
 use crate::schema;
 use crate::sync::full::{self, FullSyncOptions, RunOrigin, SyncError};
 use crate::sync::incremental::{self, IncrementalSyncOptions};
@@ -417,6 +419,12 @@ pub async fn run_worker_loop(
     shutdown: impl Future<Output = ()>,
 ) {
     let mut ticker = tokio::time::interval(Duration::from_secs(DEFAULT_POLL_SECONDS));
+    let mut housekeeping_ticker = tokio::time::interval(Duration::from_secs(3600));
+    housekeeping_ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let notification_worker = NotificationWorker {
+        pool: pool.clone(),
+        encryption_key: state.encryption_key.clone(),
+    };
     tokio::pin!(shutdown);
     loop {
         tokio::select! {
@@ -445,6 +453,23 @@ pub async fn run_worker_loop(
                             break;
                         }
                     }
+                }
+                match notifications::process_due(&notification_worker, 10).await {
+                    Ok(0) => {}
+                    Ok(processed) => tracing::info!(processed, "notification events processed"),
+                    Err(err) => tracing::warn!(error = %err, "notification processing failed"),
+                }
+            }
+            _ = housekeeping_ticker.tick() => {
+                match housekeeping::run_housekeeping(&pool, "scheduler", None).await {
+                    Ok(Some(report)) => tracing::info!(
+                        audit_logs = report.audit_logs_deleted,
+                        notification_events = report.notification_events_deleted,
+                        sync_runs = report.sync_runs_deleted,
+                        "housekeeping completed"
+                    ),
+                    Ok(None) => {}
+                    Err(err) => tracing::warn!(error = %err, "housekeeping failed"),
                 }
             }
             _ = &mut shutdown => {

@@ -2,7 +2,7 @@
 
 Sinkronisasi satu arah SharePoint Online ke PostgreSQL untuk Railway Signaling & Telecommunication Maintenance. Lihat `BLUEPRINT.md` untuk spesifikasi penuh dan `docs/phase-0-summary.md` untuk status Phase 0.
 
-Status implementasi: **Phase 10 selesai (Admin UI responsif dengan branding, login/dashboard, Add List wizard + Test Connection/preview, detail List & riwayat sync, users/roles/permissions, settings/maintenance/health/backup placeholder, i18n ID/EN, dan tema terang/gelap; alur Add List sampai sync tersedia dari UI, credential mentah tidak pernah ditampilkan; verifikasi Docker lulus)**; lihat `BLUEPRINT.md:1084`. Berikutnya: Phase 11 - Notifications.
+Status implementasi: **Phase 11 selesai (notifikasi email/webhook dengan konfigurasi terenkripsi, queue + retry + dedupe, event kegagalan/pemulihan sync, retensi log yang dapat dikonfigurasi, housekeeping terjadwal, dan pengelolaannya di halaman Settings; verifikasi Docker lulus)**; lihat `BLUEPRINT.md:1127`. Berikutnya: Phase 12 - Backup, hardening, dan release.
 
 ## Prasyarat
 

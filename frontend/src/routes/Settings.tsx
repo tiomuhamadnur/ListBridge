@@ -3,6 +3,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../app/AuthProvider";
 import { usePreferences } from "../app/PreferencesProvider";
 import { PreferenceControls } from "../components/PreferenceControls";
+import { NotificationChannels } from "../components/NotificationChannels";
+import { RetentionSettings } from "../components/RetentionSettings";
 import {
   fetchLive,
   fetchMaintenance,
@@ -138,6 +140,10 @@ export function Settings() {
           </form>
         )}
       </section>
+
+      <NotificationChannels />
+
+      <RetentionSettings />
 
       <section className="lb-card p-5">
         <h2 className="text-lg font-semibold">{t("backup")}</h2>

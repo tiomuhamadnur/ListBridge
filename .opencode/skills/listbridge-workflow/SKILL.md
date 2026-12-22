@@ -8,7 +8,7 @@ description: "Use when implementing any ListBridge phase, choosing next work, up
 Use this skill for every ListBridge implementation or planning task.
 
 1. If `graphify-out/graph.json` exists, answer codebase questions with `graphify query "<question>"`; use `graphify path "<A>" "<B>"` for relationships and `graphify explain "<concept>"` for focused concepts. Read `graphify-out/wiki/index.md` when present for broad navigation. Read `graphify-out/GRAPH_REPORT.md` only for broad architecture review.
-2. Respect the phase order in `BLUEPRINT.md`. Phase 0-10 are complete; Phase 11 audit, notifications, retention, housekeeping is next.
+2. Respect the phase order in `BLUEPRINT.md`. Phase 0-11 are complete; Phase 12 backup, hardening, and release is next.
 3. Development and verification run in Docker only. Never run host `cargo`; it fails with linker errors on this machine.
 4. Use the `listbridge-docker-verification` skill for the exact verification commands.
 5. Use the `listbridge-security-review` skill for any auth, secret, credential, CORS, SSRF, or redaction work.
