@@ -1,9 +1,11 @@
+use std::collections::BTreeSet;
+
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
 use axum::{
     Json, Router,
-    routing::{get, post},
+    routing::{delete, get, post},
 };
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
@@ -13,6 +15,7 @@ use uuid::Uuid;
 use crate::auth::{AppState, AuthUser, require_csrf, require_permission};
 use crate::graph::{GraphClient, GraphConnector, RopcAuthProvider, RopcConfig};
 use crate::repositories::{audit, connections as repo};
+use crate::schema::identifier::qualified_table;
 use crate::security::{decrypt_credential, encrypt_credential, validate_sharepoint_url};
 
 #[derive(Deserialize)]
@@ -101,6 +104,7 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/api/connections/test", post(test_connection))
         .route("/api/connections/preview", post(preview_connection_sample))
+        .route("/api/connections/{id}", delete(delete_connection))
         .route("/api/connections/{id}/preview", get(preview_connection))
 }
 
@@ -131,7 +135,7 @@ fn internal() -> Response {
 }
 
 async fn list_connections(State(state): State<AppState>, user: AuthUser) -> Response {
-    if let Err(resp) = require_permission(&user, "connections.manage") {
+    if let Err(resp) = require_permission(&user, "connections.read") {
         return resp;
     }
     let mut conn = match state.pool.acquire().await {
@@ -189,7 +193,7 @@ async fn create_connection(
     user: AuthUser,
     Json(payload): Json<CreateConnectionRequest>,
 ) -> Response {
-    if let Err(resp) = require_permission(&user, "connections.manage") {
+    if let Err(resp) = require_permission(&user, "connections.create") {
         return resp;
     }
     if let Err(resp) = require_csrf(&headers, &user) {
@@ -263,13 +267,131 @@ async fn create_connection(
     }
 }
 
+async fn delete_connection(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+) -> Response {
+    if let Err(resp) = require_permission(&user, "connections.delete") {
+        return resp;
+    }
+    if let Err(resp) = require_csrf(&headers, &user) {
+        return resp;
+    }
+    let mut tx = match state.pool.begin().await {
+        Ok(tx) => tx,
+        Err(_) => return internal(),
+    };
+    let locked: Option<Uuid> =
+        match sqlx::query_scalar("SELECT id FROM sharepoint_connections WHERE id = $1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await
+        {
+            Ok(locked) => locked,
+            Err(_) => return internal(),
+        };
+    if locked.is_none() {
+        return not_found();
+    }
+    let connection = match repo::get(&mut tx, id).await {
+        Ok(Some(connection)) => connection,
+        Ok(None) => return not_found(),
+        Err(_) => return internal(),
+    };
+    let mappings: Vec<(String, String)> = match sqlx::query_as(
+        "SELECT target_schema, target_table FROM schema_mappings WHERE connection_id = $1",
+    )
+    .bind(id)
+    .fetch_all(&mut *tx)
+    .await
+    {
+        Ok(mappings) => mappings,
+        Err(_) => return internal(),
+    };
+    let mut targets = BTreeSet::new();
+    for (schema, table) in mappings {
+        let target = match qualified_table(&schema, &table) {
+            Ok(target) => target,
+            Err(_) => return bad_request("invalid_target_table"),
+        };
+        let used_elsewhere: bool = match sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM schema_mappings WHERE target_schema = $1 AND target_table = $2 AND connection_id <> $3)",
+        )
+        .bind(&schema)
+        .bind(&table)
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await
+        {
+            Ok(used) => used,
+            Err(_) => return internal(),
+        };
+        if used_elsewhere {
+            return error(
+                axum::http::StatusCode::CONFLICT,
+                "target_table_in_use",
+                Some(json!({"target_table": target})),
+            );
+        }
+        targets.insert(target);
+    }
+    for target in &targets {
+        if sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+            "DROP TABLE IF EXISTS {target}"
+        )))
+        .execute(&mut *tx)
+        .await
+        .is_err()
+        {
+            return error(
+                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                "delete_target_table_failed",
+                Some(json!({"target_table": target})),
+            );
+        }
+    }
+    match sqlx::query("DELETE FROM sharepoint_connections WHERE id = $1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+    {
+        Ok(result) if result.rows_affected() == 1 => {}
+        Ok(_) => return not_found(),
+        Err(_) => return internal(),
+    }
+    let dropped_tables: Vec<&String> = targets.iter().collect();
+    let _ = audit::append(
+        &mut tx,
+        Some(user.id),
+        "connections.deleted",
+        Some("connection"),
+        Some(&id.to_string()),
+        Some(&json!({
+            "name": connection.name,
+            "dropped_tables": dropped_tables,
+        })),
+    )
+    .await;
+    match tx.commit().await {
+        Ok(()) => Json(json!({
+            "ok": true,
+            "deleted_connection_id": id,
+            "dropped_tables": targets,
+        }))
+        .into_response(),
+        Err(_) => internal(),
+    }
+}
+
 async fn test_connection(
     State(state): State<AppState>,
     headers: HeaderMap,
     user: AuthUser,
     Json(payload): Json<TestConnectionRequest>,
 ) -> Response {
-    if let Err(resp) = require_permission(&user, "connections.manage") {
+    if let Err(resp) = require_permission(&user, "connections.test") {
         return resp;
     }
     if let Err(resp) = require_csrf(&headers, &user) {
@@ -332,7 +454,7 @@ async fn preview_connection_sample(
     user: AuthUser,
     Json(payload): Json<PreviewConnectionRequest>,
 ) -> Response {
-    if let Err(resp) = require_permission(&user, "connections.manage") {
+    if let Err(resp) = require_permission(&user, "connections.test") {
         return resp;
     }
     if let Err(resp) = require_csrf(&headers, &user) {
@@ -402,7 +524,7 @@ async fn preview_connection(
     user: AuthUser,
     Path(id): Path<Uuid>,
 ) -> Response {
-    if let Err(resp) = require_permission(&user, "connections.manage") {
+    if let Err(resp) = require_permission(&user, "connections.test") {
         return resp;
     }
     let mut conn = match state.pool.acquire().await {

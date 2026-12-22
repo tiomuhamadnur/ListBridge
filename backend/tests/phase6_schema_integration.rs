@@ -493,6 +493,132 @@ async fn fixture_schema_apply_add_rename_and_drop_with_validated_metadata() {
     .await
     .expect("count audits");
     assert_eq!(audits, 2);
+
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "INSERT INTO \"{table}\" (sharepoint_item_id, item_title, count, new_field) VALUES ('1','alpha','2',now()), ('2','beta','5',now()), ('3','Alpha two','5',NULL)"
+    )))
+    .execute(&pool)
+    .await
+    .expect("insert target rows");
+
+    let data = body_json(
+        request(
+            &app,
+            "GET",
+            &format!("/api/connections/{id}/data?limit=2&sort=item_title&direction=asc"),
+            Some(&cookie),
+            None,
+            None,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(data["target_table"], table);
+    assert_eq!(data["total"], 3);
+    assert_eq!(data["rows"].as_array().expect("rows").len(), 2);
+    assert_eq!(data["direction"], "asc");
+
+    let searched = body_json(
+        request(
+            &app,
+            "GET",
+            &format!("/api/connections/{id}/data?search=beta"),
+            Some(&cookie),
+            None,
+            None,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(searched["total"], 1);
+
+    let filters = json!([{"column":"count","op":"eq","value":"5"}]).to_string();
+    let encoded: String = url::form_urlencoded::byte_serialize(filters.as_bytes()).collect();
+    let filtered = body_json(
+        request(
+            &app,
+            "GET",
+            &format!("/api/connections/{id}/data?filters={encoded}"),
+            Some(&cookie),
+            None,
+            None,
+        )
+        .await,
+    )
+    .await;
+    assert_eq!(filtered["total"], 2);
+
+    let bad_filter =
+        json!([{"column":"item_title\"; DROP TABLE users; --","op":"eq","value":"x"}]).to_string();
+    let encoded: String = url::form_urlencoded::byte_serialize(bad_filter.as_bytes()).collect();
+    let rejected = request(
+        &app,
+        "GET",
+        &format!("/api/connections/{id}/data?filters={encoded}"),
+        Some(&cookie),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(rejected.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(body_json(rejected).await["error"], "invalid_filter_column");
+
+    let no_csrf = request(
+        &app,
+        "DELETE",
+        &format!("/api/connections/{id}"),
+        Some(&cookie),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(no_csrf.status(), StatusCode::FORBIDDEN);
+
+    let deleted = request(
+        &app,
+        "DELETE",
+        &format!("/api/connections/{id}"),
+        Some(&cookie),
+        Some(&csrf),
+        None,
+    )
+    .await;
+    assert_eq!(deleted.status(), StatusCode::OK);
+    let deleted = body_json(deleted).await;
+    assert_eq!(deleted["ok"], true);
+    assert_eq!(
+        deleted["dropped_tables"][0],
+        format!("\"public\".\"{table}\"")
+    );
+
+    let table_exists: Option<String> = sqlx::query_scalar("SELECT to_regclass($1)::text")
+        .bind(format!("public.{table}"))
+        .fetch_one(&pool)
+        .await
+        .expect("check table");
+    assert_eq!(table_exists, None);
+    let connection_exists: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM sharepoint_connections WHERE id = $1)")
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .expect("check connection");
+    assert!(!connection_exists);
+    let mapping_exists: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM schema_mappings WHERE connection_id = $1)")
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .expect("check mapping");
+    assert!(!mapping_exists);
+    let delete_audits: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_logs WHERE action = 'connections.deleted' AND target_id = $1",
+    )
+    .bind(id.to_string())
+    .fetch_one(&pool)
+    .await
+    .expect("count delete audits");
+    assert_eq!(delete_audits, 1);
 }
 
 #[tokio::test]

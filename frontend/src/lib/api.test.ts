@@ -1,5 +1,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { apiRequest, readApiError, testConnection } from "./api";
+import {
+  apiRequest,
+  buildConnectionDataPath,
+  deleteConnection,
+  readApiError,
+  testConnection,
+} from "./api";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -48,6 +54,46 @@ describe("api client", () => {
       "fetch",
       vi.fn().mockResolvedValue(mockResponse({ error: "forbidden" }, false)),
     );
-    await expect(apiRequest("/api/connections")).rejects.toThrow("forbidden");
+    await expect(apiRequest("/api/connections")).rejects.toMatchObject({
+      code: "forbidden",
+      status: 403,
+    });
+  });
+
+  it("builds data query paths with filters and pagination", () => {
+    const path = buildConnectionDataPath("conn-1", {
+      search: " alpha ",
+      limit: 25,
+      offset: 50,
+      sort: "title",
+      direction: "asc",
+      filters: [{ column: "status", op: "eq", value: "open" }],
+    });
+    expect(path).toContain("/api/connections/conn-1/data?");
+    expect(path).toContain("search=alpha");
+    expect(path).toContain("limit=25");
+    expect(path).toContain("offset=50");
+    expect(path).toContain("sort=title");
+    expect(path).toContain("direction=asc");
+    expect(decodeURIComponent(path)).toContain(
+      'filters=[{"column":"status","op":"eq","value":"open"}]',
+    );
+  });
+
+  it("deletes a connection with CSRF and no request body", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(mockResponse({ ok: true, dropped_tables: [] }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await deleteConnection("conn-1", "csrf-token");
+
+    const [url, options] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/api/connections/conn-1");
+    expect(options.method).toBe("DELETE");
+    expect((options.headers as Record<string, string>)["x-csrf-token"]).toBe(
+      "csrf-token",
+    );
+    expect(options.body).toBeUndefined();
   });
 });

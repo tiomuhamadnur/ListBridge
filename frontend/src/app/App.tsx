@@ -7,6 +7,7 @@ import { Home } from "../routes/Home";
 import { Login } from "../routes/Login";
 import { Connections } from "../routes/Connections";
 import { ConnectionDetail } from "../routes/ConnectionDetail";
+import { ConnectionData } from "../routes/ConnectionData";
 import { Schema } from "../routes/Schema";
 import { Users } from "../routes/Users";
 import { Settings } from "../routes/Settings";
@@ -22,6 +23,10 @@ export function App() {
               <Route path="/" element={<Home />} />
               <Route path="/connections" element={<Connections />} />
               <Route path="/connections/:id" element={<ConnectionDetail />} />
+              <Route
+                path="/connections/:id/data"
+                element={<ConnectionData />}
+              />
               <Route path="/schema" element={<Schema />} />
               <Route path="/admin/users" element={<Users />} />
               <Route path="/settings" element={<Settings />} />

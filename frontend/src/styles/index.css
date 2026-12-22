@@ -95,6 +95,12 @@ body {
     color: var(--lb-accent-text);
   }
 
+  .lb-btn-danger {
+    border-color: var(--lb-danger);
+    background: transparent;
+    color: var(--lb-danger);
+  }
+
   .lb-link {
     color: var(--lb-accent);
   }

@@ -15,6 +15,7 @@ use tower_http::services::{ServeDir, ServeFile};
 use crate::admin;
 use crate::auth::{self, AuthState};
 use crate::connections;
+use crate::data;
 use crate::schema;
 use crate::security::EncryptionKey;
 use crate::sync;
@@ -122,6 +123,7 @@ pub fn routes_with_graph_base(
         .merge(auth::routes())
         .merge(admin::routes())
         .merge(connections::routes())
+        .merge(data::routes())
         .merge(schema::routes())
         .merge(sync::routes())
         .with_state(state)

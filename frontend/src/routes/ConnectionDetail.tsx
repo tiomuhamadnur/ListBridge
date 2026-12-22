@@ -3,7 +3,9 @@ import { Link, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../app/AuthProvider";
 import { usePreferences } from "../app/PreferencesProvider";
+import { DeleteConnectionDialog } from "../components/DeleteConnectionDialog";
 import {
+  ApiError,
   fetchConnections,
   fetchSavedPreview,
   fetchSchedule,
@@ -37,12 +39,13 @@ export function ConnectionDetail() {
   const canReadLogs = permissions.includes("logs.read");
   const canRunSync = permissions.includes("sync.run");
   const canPause = permissions.includes("sync.pause");
-  const canManageConnections = permissions.includes("connections.manage");
+  const canReadConnections = permissions.includes("connections.read");
+  const canTestConnections = permissions.includes("connections.test");
 
   const connections = useQuery({
     queryKey: ["connections"],
     queryFn: fetchConnections,
-    enabled: canManageConnections,
+    enabled: canReadConnections,
   });
   const connection = connections.data?.find((item) => item.id === id);
   const state = useQuery({
@@ -65,6 +68,12 @@ export function ConnectionDetail() {
     queryFn: () => fetchSchedule(id),
     enabled: Boolean(id) && canReadLogs,
   });
+  const stateMissing =
+    state.error instanceof ApiError &&
+    state.error.code === "sync_state_not_found";
+  const scheduleMissing =
+    schedule.error instanceof ApiError &&
+    schedule.error.code === "sync_schedule_not_found";
 
   const [intervalSeconds, setIntervalSeconds] = useState("");
   const [jobType, setJobType] = useState<SyncMode>("full");
@@ -81,6 +90,14 @@ export function ConnectionDetail() {
       setIsPaused(schedule.data.is_paused);
     }
   }, [schedule.data]);
+
+  useEffect(() => {
+    if (scheduleMissing) {
+      setIntervalSeconds("3600");
+      setJobType("incremental");
+      setIsPaused(true);
+    }
+  }, [scheduleMissing]);
 
   async function trigger(mode: SyncMode) {
     setBusy(mode);
@@ -157,6 +174,11 @@ export function ConnectionDetail() {
           </h1>
         </div>
         <div className="flex flex-wrap gap-2">
+          {canReadConnections ? (
+            <Link to={`/connections/${id}/data`} className="lb-btn">
+              {t("viewData")}
+            </Link>
+          ) : null}
           {permissions.includes("schema.manage") ? (
             <Link
               to={`/schema?connection_id=${encodeURIComponent(id)}`}
@@ -164,6 +186,9 @@ export function ConnectionDetail() {
             >
               {t("schema")}
             </Link>
+          ) : null}
+          {connection ? (
+            <DeleteConnectionDialog connection={connection} />
           ) : null}
         </div>
       </div>
@@ -199,8 +224,14 @@ export function ConnectionDetail() {
                 </dd>
               </div>
             </dl>
-          ) : (
+          ) : connections.isError ? (
+            <p className="lb-alert-error mt-4">
+              {t("error")}: {errorMessage(connections.error)}
+            </p>
+          ) : connections.isPending ? (
             <p className="mt-4 text-sm lb-muted">{t("loading")}</p>
+          ) : (
+            <p className="mt-4 text-sm lb-muted">{t("noConnections")}</p>
           )}
         </section>
 
@@ -237,8 +268,12 @@ export function ConnectionDetail() {
                 <dd>{state.data.consecutive_failures}</dd>
               </div>
             </dl>
+          ) : stateMissing ? (
+            <p className="mt-4 text-sm lb-muted">{t("stateEmpty")}</p>
           ) : (
-            <p className="mt-4 text-sm lb-muted">{t("error")}</p>
+            <p className="mt-4 text-sm lb-muted">
+              {t("error")}: {errorMessage(state.error)}
+            </p>
           )}
         </section>
       </div>
@@ -276,8 +311,13 @@ export function ConnectionDetail() {
           <p className="mt-4 text-sm lb-muted">{t("permissionsRequired")}</p>
         ) : schedule.isPending ? (
           <p className="mt-4 text-sm lb-muted">{t("loading")}</p>
-        ) : schedule.data ? (
+        ) : schedule.data || scheduleMissing ? (
           <form onSubmit={saveSchedule} className="mt-4 space-y-4">
+            {scheduleMissing ? (
+              <p className="text-xs lb-muted">
+                {t("scheduleEmpty")} {t("scheduleEmptyHint")}
+              </p>
+            ) : null}
             <div className="grid gap-4 sm:grid-cols-3">
               <label className="lb-label">
                 {t("intervalSeconds")}
@@ -326,11 +366,13 @@ export function ConnectionDetail() {
             )}
           </form>
         ) : (
-          <p className="mt-4 text-sm lb-muted">{t("error")}</p>
+          <p className="mt-4 text-sm lb-muted">
+            {t("error")}: {errorMessage(schedule.error)}
+          </p>
         )}
       </section>
 
-      {canManageConnections ? (
+      {canTestConnections ? (
         <section className="lb-card p-5">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="text-sm font-semibold">{t("savedPreview")}</h2>

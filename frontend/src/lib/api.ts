@@ -4,12 +4,34 @@ export interface ApiErrorBody {
   details?: unknown;
 }
 
+export class ApiError extends Error {
+  readonly code: string;
+  readonly status: number;
+
+  constructor(code: string, message: string, status: number) {
+    super(message);
+    this.name = "ApiError";
+    this.code = code;
+    this.status = status;
+  }
+}
+
 export async function readApiError(response: Response): Promise<string> {
   try {
     const body = (await response.json()) as ApiErrorBody;
     return body.message ?? body.error ?? "request_failed";
   } catch {
     return "request_failed";
+  }
+}
+
+async function readApiErrorDetails(response: Response): Promise<ApiError> {
+  try {
+    const body = (await response.json()) as ApiErrorBody;
+    const code = body.error ?? "request_failed";
+    return new ApiError(code, body.message ?? code, response.status);
+  } catch {
+    return new ApiError("request_failed", "request_failed", response.status);
   }
 }
 
@@ -38,7 +60,7 @@ export async function apiRequest<T>(
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
   });
   if (!response.ok) {
-    throw new Error(await readApiError(response));
+    throw await readApiErrorDetails(response);
   }
   if (options.raw) {
     return (await response.text()) as T;
@@ -103,6 +125,89 @@ export interface RopcInput {
 
 export function fetchConnections(): Promise<ConnectionSummary[]> {
   return apiRequest<ConnectionSummary[]>("/api/connections");
+}
+
+export type DataFilterKind = "text" | "number" | "date" | "boolean";
+
+export interface ConnectionDataColumn {
+  name: string;
+  data_type: string;
+  filter_kind: DataFilterKind;
+  is_system: boolean;
+}
+
+export interface ConnectionDataFilter {
+  column: string;
+  op: string;
+  value?: string | number | boolean;
+}
+
+export interface ConnectionDataParams {
+  search?: string;
+  limit?: number;
+  offset?: number;
+  sort?: string;
+  direction?: "asc" | "desc";
+  filters?: ConnectionDataFilter[];
+}
+
+export interface ConnectionDataPage {
+  connection_id: string;
+  target_schema: string;
+  target_table: string;
+  columns: ConnectionDataColumn[];
+  rows: Record<string, unknown>[];
+  total: number;
+  limit: number;
+  offset: number;
+  sort: string;
+  direction: "asc" | "desc";
+}
+
+export function buildConnectionDataPath(
+  connectionId: string,
+  params: ConnectionDataParams = {},
+): string {
+  const query = new URLSearchParams();
+  if (params.search?.trim()) {
+    query.set("search", params.search.trim());
+  }
+  if (params.limit !== undefined) {
+    query.set("limit", String(params.limit));
+  }
+  if (params.offset) {
+    query.set("offset", String(params.offset));
+  }
+  if (params.sort) {
+    query.set("sort", params.sort);
+  }
+  if (params.direction) {
+    query.set("direction", params.direction);
+  }
+  if (params.filters?.length) {
+    query.set("filters", JSON.stringify(params.filters));
+  }
+  const suffix = query.toString();
+  return `/api/connections/${connectionId}/data${suffix ? `?${suffix}` : ""}`;
+}
+
+export function fetchConnectionData(
+  connectionId: string,
+  params: ConnectionDataParams = {},
+): Promise<ConnectionDataPage> {
+  return apiRequest<ConnectionDataPage>(
+    buildConnectionDataPath(connectionId, params),
+  );
+}
+
+export function deleteConnection(
+  connectionId: string,
+  csrfToken: string | null,
+): Promise<{ ok: boolean; dropped_tables: string[] }> {
+  return apiRequest<{ ok: boolean; dropped_tables: string[] }>(
+    `/api/connections/${connectionId}`,
+    { method: "DELETE", csrfToken },
+  );
 }
 
 export function createConnection(

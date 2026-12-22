@@ -281,7 +281,9 @@ struct ItemResponse {
 }
 
 fn encode_path_segment(value: &str) -> String {
-    url::form_urlencoded::byte_serialize(value.as_bytes()).collect()
+    url::form_urlencoded::byte_serialize(value.as_bytes())
+        .collect::<String>()
+        .replace('+', "%20")
 }
 
 fn parse_sharepoint_site_path(site_url: &str) -> Result<(String, String), AuthError> {
@@ -459,7 +461,7 @@ impl<P: AuthProvider> GraphConnector for GraphClient<P> {
 
 #[cfg(test)]
 mod tests {
-    use super::{GraphClient, parse_sharepoint_site_path};
+    use super::{GraphClient, encode_path_segment, parse_sharepoint_site_path};
     use crate::graph::{AccessToken, AuthError, AuthProvider, GraphConnector};
     use async_trait::async_trait;
     use axum::{Json, Router, routing::get};
@@ -495,6 +497,13 @@ mod tests {
     #[test]
     fn rejects_non_site_url() {
         assert!(parse_sharepoint_site_path("https://contoso.sharepoint.com/").is_err());
+    }
+
+    #[test]
+    fn path_segments_use_percent_encoding_for_spaces_and_reserved_characters() {
+        assert_eq!(encode_path_segment("Gangguan RSISM"), "Gangguan%20RSISM");
+        assert_eq!(encode_path_segment("A+B/C"), "A%2BB%2FC");
+        assert_eq!(encode_path_segment("Daftar 100%"), "Daftar%20100%25");
     }
 
     #[test]
