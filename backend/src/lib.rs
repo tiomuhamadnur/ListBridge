@@ -1,5 +1,6 @@
 pub mod admin;
 pub mod auth;
+pub mod backup;
 pub mod bootstrap;
 pub mod config;
 pub mod connections;
@@ -9,6 +10,7 @@ pub mod graph;
 pub mod health;
 pub mod housekeeping;
 pub mod notifications;
+pub mod release;
 pub mod repositories;
 pub mod schema;
 pub mod security;

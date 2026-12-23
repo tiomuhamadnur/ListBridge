@@ -27,22 +27,35 @@ const PreferencesContext = createContext<PreferencesContextValue | null>(null);
 interface StoredPreferences {
   language: Language;
   theme: Theme;
+  languageExplicit: boolean;
 }
 
 function loadPreferences(): StoredPreferences {
+  const defaults: StoredPreferences = {
+    language: "en",
+    theme: "dark",
+    languageExplicit: false,
+  };
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<StoredPreferences>;
+      const languageExplicit = parsed.languageExplicit === true;
       return {
-        language: parsed.language === "en" ? "en" : "id",
+        // Previous versions persisted Indonesian as an automatic default.
+        // Migrate that legacy value to English until the user chooses a language.
+        language:
+          languageExplicit && parsed.language === "id"
+            ? "id"
+            : defaults.language,
         theme: parsed.theme === "light" ? "light" : "dark",
+        languageExplicit,
       };
     }
   } catch {
-    return { language: "id", theme: "dark" };
+    return defaults;
   }
-  return { language: "id", theme: "dark" };
+  return defaults;
 }
 
 export function PreferencesProvider({ children }: { children: ReactNode }) {
@@ -64,7 +77,11 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
       language: preferences.language,
       theme: preferences.theme,
       setLanguage: (language) =>
-        setPreferences((current) => ({ ...current, language })),
+        setPreferences((current) => ({
+          ...current,
+          language,
+          languageExplicit: true,
+        })),
       setTheme: (theme) => setPreferences((current) => ({ ...current, theme })),
       t: (key) => translate(preferences.language, key),
     }),

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   apiRequest,
   buildConnectionDataPath,
+  createBackup,
   deleteConnection,
   readApiError,
   testConnection,
@@ -91,6 +92,23 @@ describe("api client", () => {
     const [url, options] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe("/api/connections/conn-1");
     expect(options.method).toBe("DELETE");
+    expect((options.headers as Record<string, string>)["x-csrf-token"]).toBe(
+      "csrf-token",
+    );
+    expect(options.body).toBeUndefined();
+  });
+
+  it("creates a backup with CSRF and no secret in the request body", async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValue(mockResponse({ id: "backup-1", status: "completed" }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await createBackup("csrf-token");
+
+    const [url, options] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(url).toBe("/api/backups");
+    expect(options.method).toBe("POST");
     expect((options.headers as Record<string, string>)["x-csrf-token"]).toBe(
       "csrf-token",
     );

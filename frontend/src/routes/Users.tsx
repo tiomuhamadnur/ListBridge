@@ -2,6 +2,8 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../app/AuthProvider";
 import { usePreferences } from "../app/PreferencesProvider";
+import { useToast } from "../app/ToastProvider";
+import { Icon } from "../components/Icon";
 import {
   assignRole,
   createRole,
@@ -23,6 +25,7 @@ function errorMessage(error: unknown): string {
 export function Users() {
   const { csrfToken, user } = useAuth();
   const { t } = usePreferences();
+  const { notify } = useToast();
   const queryClient = useQueryClient();
   const permissions = user?.permissions ?? [];
   const canManageUsers = permissions.includes("users.manage");
@@ -84,6 +87,7 @@ export function Users() {
       await action();
       if (successMessage) {
         setNotice(successMessage);
+        notify(successMessage, "success");
       }
     } catch (caught) {
       setError(errorMessage(caught));
@@ -132,7 +136,14 @@ export function Users() {
         <p className="text-xs font-semibold uppercase tracking-widest text-[var(--lb-accent)]">
           {t("appName")}
         </p>
-        <h1 className="mt-2 text-2xl font-bold">{t("usersAndRoles")}</h1>
+        <div className="mt-2 flex items-center gap-3">
+          <span className="lb-page-heading-icon">
+            <Icon name="users" className="size-5" />
+          </span>
+          <h1 className="text-2xl font-bold tracking-tight">
+            {t("usersAndRoles")}
+          </h1>
+        </div>
       </div>
 
       {error ? <p className="lb-alert-error">{error}</p> : null}
@@ -175,6 +186,7 @@ export function Users() {
                   disabled={busy}
                   className="lb-btn lb-btn-primary w-full"
                 >
+                  <Icon name="plus" className="size-4" />
                   {t("createUser")}
                 </button>
               </div>
@@ -206,6 +218,7 @@ export function Users() {
                           onClick={() => setSelectedUserId(entry.id)}
                           className="lb-link text-sm hover:underline"
                         >
+                          <Icon name="users" className="mr-1 inline size-3.5" />
                           {t("roles")}
                         </button>
                       </td>
@@ -227,6 +240,7 @@ export function Users() {
                           }
                           className="lb-btn py-1 text-xs"
                         >
+                          <Icon name="shield" className="size-3.5" />
                           {entry.is_active ? t("inactive") : t("active")}
                         </button>
                       </td>
@@ -241,7 +255,10 @@ export function Users() {
 
       {canManageUsers ? (
         <section className="lb-card p-5">
-          <h2 className="text-lg font-semibold">{t("roles")}</h2>
+          <h2 className="flex items-center gap-2 text-lg font-semibold">
+            <Icon name="shield" className="size-5 text-[var(--lb-accent)]" />
+            {t("roles")}
+          </h2>
           {selectedUserId ? (
             <div className="mt-4 space-y-4">
               <p className="text-sm lb-muted">
@@ -269,6 +286,7 @@ export function Users() {
                         }
                         className="lb-link text-xs"
                       >
+                        <Icon name="trash" className="mr-1 inline size-3" />
                         {t("removeRole")}
                       </button>
                     </span>
@@ -307,6 +325,7 @@ export function Users() {
                   }
                   className="lb-btn"
                 >
+                  <Icon name="plus" className="size-4" />
                   {t("assignRole")}
                 </button>
               </div>
@@ -318,7 +337,10 @@ export function Users() {
       ) : null}
 
       <section className="lb-card p-5">
-        <h2 className="text-lg font-semibold">{t("permissions")}</h2>
+        <h2 className="flex items-center gap-2 text-lg font-semibold">
+          <Icon name="shield" className="size-5 text-[var(--lb-accent)]" />
+          {t("permissions")}
+        </h2>
         {!canManageRoles ? (
           <p className="mt-4 text-sm lb-muted">{t("permissionsRequired")}</p>
         ) : (
@@ -352,6 +374,7 @@ export function Users() {
                   disabled={busy}
                   className="lb-btn lb-btn-primary w-full"
                 >
+                  <Icon name="plus" className="size-4" />
                   {t("createRole")}
                 </button>
               </div>
@@ -439,6 +462,7 @@ export function Users() {
                     }
                     className="lb-btn mt-5"
                   >
+                    <Icon name="save" className="size-4" />
                     {t("savePermissions")}
                   </button>
                 ) : (

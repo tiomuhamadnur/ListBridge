@@ -213,6 +213,9 @@ fn validate_channel_config(channel_type: &str, config: &Value) -> Result<(), Str
             if parsed.password.is_some() && parsed.username.as_deref().unwrap_or("").is_empty() {
                 return Err("smtp_username_required".to_string());
             }
+            if parsed.tls == "none" && parsed.password.is_some() {
+                return Err("smtp_auth_requires_tls".to_string());
+            }
             Ok(())
         }
         _ => Err("unsupported_channel_type".to_string()),
@@ -979,6 +982,22 @@ mod tests {
                 })
             )
             .is_err()
+        );
+        assert_eq!(
+            validate_channel_config(
+                "email",
+                &json!({
+                    "smtp_host": "smtp.example.test",
+                    "smtp_port": 25,
+                    "tls": "none",
+                    "from": "listbridge@example.test",
+                    "to": ["ops@example.test"],
+                    "username": "mailer",
+                    "password": "cleartext-password",
+                })
+            )
+            .expect_err("credentials require TLS"),
+            "smtp_auth_requires_tls"
         );
     }
 

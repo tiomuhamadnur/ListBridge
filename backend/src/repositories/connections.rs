@@ -144,3 +144,31 @@ pub async fn set_enabled(
         .await?;
     Ok(result.rows_affected() == 1)
 }
+
+pub async fn update(
+    conn: &mut sqlx::PgConnection,
+    id: Uuid,
+    name: &str,
+    credential: Option<&EncryptedCredential>,
+) -> Result<bool, sqlx::Error> {
+    let result = sqlx::query(
+        r#"
+        UPDATE sharepoint_connections
+        SET name = $2,
+            credential_ciphertext = COALESCE($3, credential_ciphertext),
+            credential_nonce = COALESCE($4, credential_nonce),
+            credential_tag = COALESCE($5, credential_tag),
+            key_version = COALESCE($6, key_version)
+        WHERE id = $1
+        "#,
+    )
+    .bind(id)
+    .bind(name)
+    .bind(credential.map(|value| value.ciphertext.as_slice()))
+    .bind(credential.map(|value| value.nonce.as_slice()))
+    .bind(credential.map(|value| value.tag.as_slice()))
+    .bind(credential.map(|value| value.key_version.as_str()))
+    .execute(&mut *conn)
+    .await?;
+    Ok(result.rows_affected() == 1)
+}

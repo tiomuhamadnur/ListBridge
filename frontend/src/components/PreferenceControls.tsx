@@ -1,28 +1,22 @@
 import { usePreferences } from "../app/PreferencesProvider";
+import { Icon } from "./Icon";
+import { LanguageToggle } from "./LanguageToggle";
 
 export function PreferenceControls() {
-  const { language, theme, setLanguage, setTheme, t } = usePreferences();
+  const { theme, setTheme, t } = usePreferences();
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <label className="flex items-center gap-2 text-xs lb-muted">
-        <span>{t("language")}</span>
-        <select
-          aria-label={t("language")}
-          value={language}
-          onChange={(event) =>
-            setLanguage(event.target.value === "en" ? "en" : "id")
-          }
-          className="lb-input mt-0 w-auto py-1 text-xs"
-        >
-          <option value="id">Bahasa Indonesia</option>
-          <option value="en">English</option>
-        </select>
-      </label>
+      <div className="flex items-center gap-2 text-xs lb-muted">
+        <Icon name="globe" className="size-4" />
+        <span className="sr-only">{t("language")}</span>
+        <LanguageToggle />
+      </div>
       <button
         type="button"
-        className="lb-btn py-1 text-xs"
+        className="lb-btn py-2 text-xs"
         onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
       >
+        <Icon name={theme === "dark" ? "sun" : "moon"} className="size-4" />
         {theme === "dark" ? t("light") : t("dark")}
       </button>
     </div>

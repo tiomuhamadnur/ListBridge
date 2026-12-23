@@ -2,7 +2,9 @@ import { useEffect, useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../app/AuthProvider";
 import { usePreferences } from "../app/PreferencesProvider";
-import { PreferenceControls } from "../components/PreferenceControls";
+import { useToast } from "../app/ToastProvider";
+import { Icon } from "../components/Icon";
+import { BackupSettings } from "../components/BackupSettings";
 import { NotificationChannels } from "../components/NotificationChannels";
 import { RetentionSettings } from "../components/RetentionSettings";
 import {
@@ -19,6 +21,7 @@ function errorMessage(error: unknown): string {
 export function Settings() {
   const { csrfToken, user } = useAuth();
   const { t } = usePreferences();
+  const { notify } = useToast();
   const queryClient = useQueryClient();
   const canManageSettings =
     user?.permissions.includes("settings.manage") ?? false;
@@ -58,6 +61,7 @@ export function Settings() {
         csrfToken,
       );
       setNotice(t("settingsSaved"));
+      notify(t("settingsSaved"), "success");
       await queryClient.invalidateQueries({ queryKey: ["maintenance"] });
     } catch (caught) {
       setError(errorMessage(caught));
@@ -72,23 +76,22 @@ export function Settings() {
         <p className="text-xs font-semibold uppercase tracking-widest text-[var(--lb-accent)]">
           {t("appName")}
         </p>
-        <h1 className="mt-2 text-2xl font-bold">{t("settings")}</h1>
+        <div className="mt-2 flex items-center gap-3">
+          <span className="lb-page-heading-icon">
+            <Icon name="settings" className="size-5" />
+          </span>
+          <h1 className="text-2xl font-bold tracking-tight">{t("settings")}</h1>
+        </div>
       </div>
 
       {error ? <p className="lb-alert-error">{error}</p> : null}
       {notice ? <p className="lb-alert-ok">{notice}</p> : null}
 
       <section className="lb-card p-5">
-        <h2 className="text-lg font-semibold">
-          {t("language")} &amp; {t("theme")}
+        <h2 className="flex items-center gap-2 text-lg font-semibold">
+          <Icon name="server" className="size-5 text-[var(--lb-accent)]" />
+          {t("health")}
         </h2>
-        <div className="mt-4">
-          <PreferenceControls />
-        </div>
-      </section>
-
-      <section className="lb-card p-5">
-        <h2 className="text-lg font-semibold">{t("health")}</h2>
         <dl className="mt-4 space-y-2 text-sm">
           <div className="flex justify-between gap-3">
             <dt className="lb-muted">{t("live")}</dt>
@@ -106,7 +109,10 @@ export function Settings() {
       </section>
 
       <section className="lb-card p-5">
-        <h2 className="text-lg font-semibold">{t("maintenanceMode")}</h2>
+        <h2 className="flex items-center gap-2 text-lg font-semibold">
+          <Icon name="shield" className="size-5 text-[var(--lb-accent)]" />
+          {t("maintenanceMode")}
+        </h2>
         {!canManageSettings ? (
           <p className="mt-4 text-sm lb-muted">{t("permissionsRequired")}</p>
         ) : (
@@ -135,6 +141,7 @@ export function Settings() {
               disabled={busy}
               className="lb-btn lb-btn-primary"
             >
+              <Icon name="save" className="size-4" />
               {t("save")}
             </button>
           </form>
@@ -145,10 +152,7 @@ export function Settings() {
 
       <RetentionSettings />
 
-      <section className="lb-card p-5">
-        <h2 className="text-lg font-semibold">{t("backup")}</h2>
-        <p className="mt-4 text-sm lb-muted">{t("backupPhaseNote")}</p>
-      </section>
+      <BackupSettings />
     </div>
   );
 }

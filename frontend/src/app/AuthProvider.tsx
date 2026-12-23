@@ -32,10 +32,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   });
 
   const loginMutation = useMutation({
-    mutationFn: ({ email, password }: LoginVariables) =>
-      loginRequest(email, password),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["auth", "me"] });
+    onMutate: async () => {
+      await queryClient.cancelQueries({ queryKey: ["auth", "me"] });
+    },
+    mutationFn: async ({ email, password }: LoginVariables) => {
+      await loginRequest(email, password);
+      const authenticatedUser = await fetchMe();
+      if (!authenticatedUser) {
+        throw new Error("session_not_created");
+      }
+      return authenticatedUser;
+    },
+    onSuccess: (authenticatedUser) => {
+      queryClient.setQueryData(["auth", "me"], authenticatedUser);
     },
   });
 
@@ -51,8 +60,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       user: me.data ?? null,
       csrfToken: me.data?.csrf_token ?? null,
       isLoading: me.isPending,
-      login: (email, password) =>
-        loginMutation.mutateAsync({ email, password }),
+      login: async (email, password) => {
+        await loginMutation.mutateAsync({ email, password });
+      },
       logout: () => logoutMutation.mutateAsync(me.data?.csrf_token ?? null),
     }),
     [me.data, me.isPending, loginMutation, logoutMutation],

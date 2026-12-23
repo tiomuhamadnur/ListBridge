@@ -16,6 +16,16 @@ export class ApiError extends Error {
   }
 }
 
+export function dispatchApiErrorToast(message: string): void {
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(
+      new CustomEvent("listbridge:toast", {
+        detail: { kind: "error", message },
+      }),
+    );
+  }
+}
+
 export async function readApiError(response: Response): Promise<string> {
   try {
     const body = (await response.json()) as ApiErrorBody;
@@ -60,7 +70,11 @@ export async function apiRequest<T>(
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
   });
   if (!response.ok) {
-    throw await readApiErrorDetails(response);
+    const error = await readApiErrorDetails(response);
+    if ((options.method ?? "GET").toUpperCase() !== "GET") {
+      dispatchApiErrorToast(error.message);
+    }
+    throw error;
   }
   if (options.raw) {
     return (await response.text()) as T;
@@ -216,6 +230,24 @@ export function createConnection(
 ): Promise<{ id: string }> {
   return apiRequest<{ id: string }>("/api/connections", {
     method: "POST",
+    body: input,
+    csrfToken,
+  });
+}
+
+export interface UpdateConnectionInput {
+  name: string;
+  username?: string;
+  password?: string;
+}
+
+export function updateConnection(
+  connectionId: string,
+  input: UpdateConnectionInput,
+  csrfToken: string | null,
+): Promise<{ ok: boolean }> {
+  return apiRequest<{ ok: boolean }>(`/api/connections/${connectionId}`, {
+    method: "PUT",
     body: input,
     csrfToken,
   });
@@ -384,6 +416,41 @@ export function runSync(
     `/api/connections/${connectionId}/sync/${mode === "reconcile" ? "reconcile" : mode}`,
     { method: "POST", csrfToken },
   );
+}
+
+export interface BackupSummary {
+  id: string;
+  file_name: string;
+  size_bytes: number | null;
+  checksum_sha256: string | null;
+  status: string;
+  created_by: string | null;
+  created_at: string;
+  completed_at: string | null;
+}
+
+export function fetchBackups(): Promise<BackupSummary[]> {
+  return apiRequest<BackupSummary[]>("/api/backups");
+}
+
+export function createBackup(csrfToken: string | null): Promise<BackupSummary> {
+  return apiRequest<BackupSummary>("/api/backups", {
+    method: "POST",
+    csrfToken,
+  });
+}
+
+export interface VersionInfo {
+  current_version: string;
+  latest_version: string | null;
+  update_available: boolean;
+  release_url: string | null;
+  auto_update: boolean;
+  update_instructions: string;
+}
+
+export function fetchVersion(): Promise<VersionInfo> {
+  return apiRequest<VersionInfo>("/api/version");
 }
 
 export interface NotificationChannel {

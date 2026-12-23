@@ -35,6 +35,8 @@ function samplePlan(): SchemaPlan {
         previous_column_name: null,
         previous_type: null,
         is_sensitive: false,
+        is_included: true,
+        display_order: 0,
       },
       {
         graph_field_name: "Count",
@@ -46,6 +48,8 @@ function samplePlan(): SchemaPlan {
         previous_column_name: null,
         previous_type: null,
         is_sensitive: false,
+        is_included: true,
+        display_order: 1,
       },
     ],
     ddl: [],
@@ -99,12 +103,16 @@ describe("schema API helpers", () => {
         target_column_name: "item_title",
         target_type: "TEXT",
         is_sensitive: true,
+        is_included: false,
+        display_order: 1,
       },
       {
         graph_field_name: "Count",
         target_column_name: "count",
         target_type: "BIGINT",
         is_sensitive: false,
+        is_included: true,
+        display_order: 0,
       },
     ]);
 
@@ -115,6 +123,12 @@ describe("schema API helpers", () => {
           graph_field_name: "Title",
           target_column_name: "item_title",
           is_sensitive: true,
+          is_included: false,
+          display_order: 1,
+        },
+        {
+          graph_field_name: "Count",
+          display_order: 0,
         },
       ],
     });

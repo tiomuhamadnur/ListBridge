@@ -30,6 +30,8 @@ pub struct ColumnOverride {
     pub target_column_name: Option<String>,
     pub target_type: Option<String>,
     pub is_sensitive: Option<bool>,
+    pub is_included: Option<bool>,
+    pub display_order: Option<i32>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -43,6 +45,8 @@ pub struct ColumnPlan {
     pub previous_column_name: Option<String>,
     pub previous_type: Option<String>,
     pub is_sensitive: bool,
+    pub is_included: bool,
+    pub display_order: i32,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -76,6 +80,8 @@ struct MappingRow {
     graph_type: String,
     target_type: String,
     is_sensitive: bool,
+    is_included: bool,
+    display_order: i32,
 }
 
 #[derive(Debug, Clone, FromRow)]
@@ -102,17 +108,54 @@ struct DesiredColumn {
     target_column_name: String,
     target_type: String,
     is_sensitive: bool,
+    is_included: bool,
+    display_order: i32,
 }
 
 fn normalize_db_type(data_type: &str) -> String {
     match data_type.to_ascii_lowercase().as_str() {
-        "text" | "character varying" => "TEXT",
+        "text" => "TEXT",
+        "character varying" => "VARCHAR",
+        "character" => "CHAR",
+        "smallint" => "SMALLINT",
+        "integer" => "INTEGER",
         "boolean" => "BOOLEAN",
         "bigint" => "BIGINT",
         "numeric" => "NUMERIC",
+        "real" => "REAL",
         "double precision" => "DOUBLE PRECISION",
+        "money" => "MONEY",
+        "oid" => "OID",
+        "date" => "DATE",
+        "time without time zone" => "TIME",
+        "time with time zone" => "TIMETZ",
+        "timestamp without time zone" => "TIMESTAMP",
         "timestamp with time zone" => "TIMESTAMPTZ",
+        "interval" => "INTERVAL",
+        "uuid" => "UUID",
+        "json" => "JSON",
         "jsonb" => "JSONB",
+        "xml" => "XML",
+        "bytea" => "BYTEA",
+        "inet" => "INET",
+        "cidr" => "CIDR",
+        "macaddr" => "MACADDR",
+        "macaddr8" => "MACADDR8",
+        "point" => "POINT",
+        "line" => "LINE",
+        "lseg" => "LSEG",
+        "box" => "BOX",
+        "path" => "PATH",
+        "polygon" => "POLYGON",
+        "circle" => "CIRCLE",
+        "int4range" => "INT4RANGE",
+        "int8range" => "INT8RANGE",
+        "numrange" => "NUMRANGE",
+        "tsrange" => "TSRANGE",
+        "tstzrange" => "TSTZRANGE",
+        "daterange" => "DATERANGE",
+        "tsvector" => "TSVECTOR",
+        "tsquery" => "TSQUERY",
         other => other,
     }
     .to_string()
@@ -234,31 +277,59 @@ fn resolve_desired_columns(
 
     let mut desired = Vec::with_capacity(columns.len());
     let mut final_names = BTreeSet::new();
-    for (column, default_name) in columns.iter().zip(defaults) {
+    for (position, (column, default_name)) in columns.iter().zip(defaults).enumerate() {
         let override_item = overrides.get(&column.name);
         let previous = existing.get(&column.name);
-        let target_column_name = match override_item.and_then(|o| o.target_column_name.as_deref()) {
-            Some(raw) => validate_column_name(raw)?,
-            None => match previous {
+        let is_included = override_item
+            .and_then(|item| item.is_included)
+            .or_else(|| previous.map(|item| item.is_included))
+            .unwrap_or(true);
+        let target_column_name = if !is_included {
+            match previous {
                 Some(prev) => validate_column_name(&prev.target_column_name)?,
-                None => default_name,
-            },
+                None => match override_item.and_then(|item| item.target_column_name.as_deref()) {
+                    Some(raw) => validate_column_name(raw)?,
+                    None => default_name,
+                },
+            }
+        } else {
+            match override_item.and_then(|item| item.target_column_name.as_deref()) {
+                Some(raw) => validate_column_name(raw)?,
+                None => match previous {
+                    Some(prev) => validate_column_name(&prev.target_column_name)?,
+                    None => default_name,
+                },
+            }
         };
         let base_type = previous
             .map(|prev| prev.target_type.clone())
             .unwrap_or_else(|| map_graph_type(&column.column_type).target_type);
-        let target_type = match override_item.and_then(|o| o.target_type.as_deref()) {
-            Some(raw) => {
-                let requested = validate_target_type(raw)?;
-                ensure_safe_transition(&column.name, &base_type, &requested, "override")?;
-                requested
+        let target_type = if !is_included && previous.is_some() {
+            base_type
+        } else {
+            match override_item.and_then(|item| item.target_type.as_deref()) {
+                Some(raw) => {
+                    let requested = validate_target_type(raw)?;
+                    ensure_safe_transition(&column.name, &base_type, &requested, "override")?;
+                    requested
+                }
+                None => base_type,
             }
-            None => base_type,
         };
         if !final_names.insert(target_column_name.clone()) {
             return Err(SchemaError::new(
                 "column_name_collision",
                 format!("target column '{target_column_name}' collides with another mapping"),
+            ));
+        }
+        let display_order = override_item
+            .and_then(|item| item.display_order)
+            .or_else(|| previous.map(|item| item.display_order))
+            .unwrap_or(position as i32);
+        if display_order < 0 {
+            return Err(SchemaError::new(
+                "invalid_display_order",
+                "column display order must be zero or greater",
             ));
         }
         desired.push(DesiredColumn {
@@ -271,6 +342,8 @@ fn resolve_desired_columns(
                 .and_then(|o| o.is_sensitive)
                 .or_else(|| previous.map(|prev| prev.is_sensitive))
                 .unwrap_or(false),
+            is_included,
+            display_order,
         });
     }
     Ok(desired)
@@ -308,7 +381,7 @@ pub async fn build_plan(
 
     let mapping_rows: Vec<MappingRow> = sqlx::query_as::<_, MappingRow>(
         r#"
-        SELECT graph_field_name, target_column_name, graph_type, target_type, is_sensitive
+        SELECT graph_field_name, target_column_name, graph_type, target_type, is_sensitive, is_included, display_order
         FROM sharepoint_column_mappings
         WHERE connection_id = $1
         "#,
@@ -413,7 +486,34 @@ pub async fn build_plan(
     let mut warnings = Vec::new();
 
     for column in &desired {
-        let previous = existing.get(&column.graph_field_name);
+        let stored_previous = existing.get(&column.graph_field_name);
+        if !column.is_included {
+            let previous_column_name =
+                stored_previous.map(|previous| previous.target_column_name.clone());
+            let previous_type = stored_previous.map(|previous| previous.target_type.clone());
+            if let Some(previous) = stored_previous
+                && db_columns.contains_key(&previous.target_column_name)
+            {
+                managed_names.insert(previous.target_column_name.clone());
+            }
+            planned_columns.push(ColumnPlan {
+                graph_field_name: column.graph_field_name.clone(),
+                display_name: column.display_name.clone(),
+                graph_type: column.graph_type.clone(),
+                target_column_name: column.target_column_name.clone(),
+                target_type: column.target_type.clone(),
+                action: "excluded".to_string(),
+                previous_column_name,
+                previous_type,
+                is_sensitive: column.is_sensitive,
+                is_included: false,
+                display_order: column.display_order,
+            });
+            continue;
+        }
+        let previous = stored_previous.filter(|previous| {
+            previous.is_included || db_columns.contains_key(&previous.target_column_name)
+        });
         let mut action = "keep".to_string();
         let mut previous_column_name = None;
         let mut previous_type = None;
@@ -534,11 +634,16 @@ pub async fn build_plan(
             previous_column_name,
             previous_type,
             is_sensitive: column.is_sensitive,
+            is_included: true,
+            display_order: column.display_order,
         });
     }
 
     for (field_name, prev) in &existing {
         if desired.iter().any(|c| &c.graph_field_name == field_name) {
+            continue;
+        }
+        if !prev.is_included && !db_columns.contains_key(&prev.target_column_name) {
             continue;
         }
         if !metadata_complete {
@@ -572,6 +677,8 @@ pub async fn build_plan(
             previous_column_name: Some(old_column),
             previous_type: Some(prev.target_type.clone()),
             is_sensitive: prev.is_sensitive,
+            is_included: false,
+            display_order: prev.display_order,
         });
     }
 
@@ -585,6 +692,11 @@ pub async fn build_plan(
     }
 
     let version = mapping_row.as_ref().map(|m| m.version + 1).unwrap_or(1);
+    planned_columns.sort_by(|left, right| {
+        left.display_order
+            .cmp(&right.display_order)
+            .then_with(|| left.graph_field_name.cmp(&right.graph_field_name))
+    });
     Ok(SchemaPlan {
         connection_id,
         target_schema,
@@ -633,9 +745,10 @@ pub async fn apply_plan(
         sqlx::query(
             r#"
             INSERT INTO sharepoint_column_mappings (
-                connection_id, graph_field_name, target_column_name, graph_type, target_type, is_sensitive, is_primary_key
+                connection_id, graph_field_name, target_column_name, graph_type, target_type,
+                is_sensitive, is_primary_key, is_included, display_order
             )
-            VALUES ($1, $2, $3, $4, $5, $6, false)
+            VALUES ($1, $2, $3, $4, $5, $6, false, $7, $8)
             "#,
         )
         .bind(plan.connection_id)
@@ -644,6 +757,8 @@ pub async fn apply_plan(
         .bind(&column.graph_type)
         .bind(&column.target_type)
         .bind(column.is_sensitive)
+        .bind(column.is_included)
+        .bind(column.display_order)
         .execute(&mut *conn)
         .await
         .map_err(|_| SchemaError::internal("failed to save column mapping"))?;
@@ -743,6 +858,8 @@ mod tests {
                     target_column_name: None,
                     target_type: Some("BIGINT".into()),
                     is_sensitive: None,
+                    is_included: None,
+                    display_order: None,
                 }],
             },
             &existing,
@@ -763,6 +880,8 @@ mod tests {
                     target_column_name: Some("title".into()),
                     target_type: None,
                     is_sensitive: None,
+                    is_included: None,
+                    display_order: None,
                 }],
             },
             &existing,
@@ -779,6 +898,8 @@ mod tests {
                     target_column_name: Some("select".into()),
                     target_type: None,
                     is_sensitive: None,
+                    is_included: None,
+                    display_order: None,
                 }],
             },
             &existing,
@@ -798,6 +919,8 @@ mod tests {
                 graph_type: "text".to_string(),
                 target_type: "TEXT".to_string(),
                 is_sensitive: true,
+                is_included: true,
+                display_order: 0,
             },
         );
         existing.insert(
@@ -808,6 +931,8 @@ mod tests {
                 graph_type: "number".to_string(),
                 target_type: "TEXT".to_string(),
                 is_sensitive: false,
+                is_included: true,
+                display_order: 1,
             },
         );
         let desired = resolve_desired_columns(
@@ -830,12 +955,16 @@ mod tests {
                         target_column_name: None,
                         target_type: None,
                         is_sensitive: Some(false),
+                        is_included: None,
+                        display_order: None,
                     },
                     super::ColumnOverride {
                         graph_field_name: "Count".into(),
                         target_column_name: None,
                         target_type: None,
                         is_sensitive: Some(true),
+                        is_included: None,
+                        display_order: None,
                     },
                 ],
             },
@@ -844,5 +973,42 @@ mod tests {
         .expect("updated");
         assert!(!updated[0].is_sensitive);
         assert!(updated[1].is_sensitive);
+    }
+
+    #[test]
+    fn keeps_hidden_columns_mapped_and_applies_display_order() {
+        let columns = [column("Title", "Text"), column("Count", "Integer")];
+        let desired = resolve_desired_columns(
+            &columns,
+            &PlanRequest {
+                target_table: None,
+                overrides: vec![
+                    super::ColumnOverride {
+                        graph_field_name: "Title".into(),
+                        target_column_name: None,
+                        target_type: None,
+                        is_sensitive: Some(true),
+                        is_included: Some(false),
+                        display_order: Some(1),
+                    },
+                    super::ColumnOverride {
+                        graph_field_name: "Count".into(),
+                        target_column_name: None,
+                        target_type: None,
+                        is_sensitive: None,
+                        is_included: Some(true),
+                        display_order: Some(0),
+                    },
+                ],
+            },
+            &std::collections::BTreeMap::new(),
+        )
+        .expect("desired mappings");
+
+        assert_eq!(desired[0].graph_field_name, "Title");
+        assert!(!desired[0].is_included);
+        assert!(desired[0].is_sensitive);
+        assert_eq!(desired[0].display_order, 1);
+        assert_eq!(desired[1].display_order, 0);
     }
 }

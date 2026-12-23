@@ -72,19 +72,25 @@ fn error(status: StatusCode, code: &'static str, message: impl Into<String>) -> 
 fn filter_kind(data_type: &str) -> &'static str {
     match data_type {
         "boolean" => "boolean",
-        "smallint" | "integer" | "bigint" | "numeric" | "real" | "double precision" => "number",
-        "date" | "timestamp with time zone" | "timestamp without time zone" => "date",
+        "smallint" | "integer" | "bigint" | "numeric" | "real" | "double precision" | "money"
+        | "oid" => "number",
+        "date"
+        | "time without time zone"
+        | "time with time zone"
+        | "timestamp with time zone"
+        | "timestamp without time zone" => "date",
         _ => "text",
     }
 }
 
 fn cast_for(data_type: &str) -> Option<&'static str> {
     match data_type {
-        "smallint" | "integer" | "bigint" | "numeric" | "real" | "double precision" => {
-            Some("numeric")
-        }
+        "smallint" | "integer" | "bigint" | "numeric" | "real" | "double precision" | "money"
+        | "oid" => Some("numeric"),
         "boolean" => Some("boolean"),
         "date" => Some("date"),
+        "time without time zone" => Some("time"),
+        "time with time zone" => Some("timetz"),
         "timestamp without time zone" => Some("timestamp"),
         "timestamp with time zone" => Some("timestamptz"),
         _ => None,
@@ -301,7 +307,7 @@ async fn list_connection_data(
             );
         }
     };
-    let columns = match load_columns(&mut conn, &target_schema, &target_table).await {
+    let columns = match load_columns(&mut conn, id, &target_schema, &target_table).await {
         Ok(columns) => columns,
         Err(_) => {
             return error(
@@ -365,8 +371,22 @@ async fn list_connection_data(
 
     let limit_index = binds.len() + 1;
     let offset_index = binds.len() + 2;
+    let selected_columns = columns
+        .iter()
+        .map(|column| quote_ident(&column.name))
+        .collect::<Result<Vec<_>, _>>();
+    let selected_columns = match selected_columns {
+        Ok(columns) if !columns.is_empty() => columns.join(", "),
+        _ => {
+            return error(
+                StatusCode::CONFLICT,
+                "target_table_missing",
+                "mapped target table has no readable columns",
+            );
+        }
+    };
     let rows_sql = format!(
-        "SELECT COALESCE(json_agg(row_to_json(page)), '[]'::json) FROM (SELECT * FROM {target}{where_clause} ORDER BY {sort_ident} {direction_sql} LIMIT ${limit_index} OFFSET ${offset_index}) page"
+        "SELECT COALESCE(json_agg(row_to_json(page)), '[]'::json) FROM (SELECT {selected_columns} FROM {target}{where_clause} ORDER BY {sort_ident} {direction_sql} LIMIT ${limit_index} OFFSET ${offset_index}) page"
     );
     let mut rows_query = sqlx::query_scalar::<_, sqlx::types::Json<Value>>(AssertSqlSafe(rows_sql));
     for value in &binds {
@@ -421,23 +441,49 @@ async fn ensure_connection(conn: &mut PgConnection, id: Uuid) -> Result<(), Resp
 
 async fn load_columns(
     conn: &mut PgConnection,
+    connection_id: Uuid,
     schema: &str,
     table: &str,
 ) -> Result<Vec<DataColumn>, sqlx::Error> {
-    let rows: Vec<(String, String)> = sqlx::query_as(
-        "SELECT column_name, data_type FROM information_schema.columns WHERE table_schema = $1 AND table_name = $2 ORDER BY ordinal_position",
+    #[derive(sqlx::FromRow)]
+    struct ColumnRow {
+        column_name: String,
+        data_type: String,
+        is_included: Option<bool>,
+        display_order: Option<i32>,
+        ordinal_position: i32,
+    }
+
+    let mut rows: Vec<ColumnRow> = sqlx::query_as(
+        r#"
+        SELECT c.column_name, c.data_type, m.is_included, m.display_order, c.ordinal_position
+        FROM information_schema.columns c
+        LEFT JOIN sharepoint_column_mappings m
+            ON m.connection_id = $3 AND m.target_column_name = c.column_name
+        WHERE c.table_schema = $1 AND c.table_name = $2
+        ORDER BY c.ordinal_position
+        "#,
     )
     .bind(schema)
     .bind(table)
+    .bind(connection_id)
     .fetch_all(&mut *conn)
     .await?;
+    rows.retain(|row| is_system_column(&row.column_name) || row.is_included == Some(true));
+    rows.sort_by_key(|row| {
+        if is_system_column(&row.column_name) {
+            (0, row.ordinal_position)
+        } else {
+            (1, row.display_order.unwrap_or(i32::MAX))
+        }
+    });
     Ok(rows
         .into_iter()
-        .map(|(name, data_type)| DataColumn {
-            filter_kind: filter_kind(&data_type),
-            is_system: is_system_column(&name),
-            name,
-            data_type,
+        .map(|row| DataColumn {
+            filter_kind: filter_kind(&row.data_type),
+            is_system: is_system_column(&row.column_name),
+            name: row.column_name,
+            data_type: row.data_type,
         })
         .collect())
 }

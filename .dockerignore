@@ -10,7 +10,9 @@
 *.log
 spikes/phase-0/evidence
 deploy/secrets
+deploy/certs
 *.key
 *.pem
 *.dump
 *.sql.gz
+backups

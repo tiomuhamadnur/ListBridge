@@ -2,6 +2,8 @@ import { useState, type FormEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../app/AuthProvider";
 import { usePreferences } from "../app/PreferencesProvider";
+import { useToast } from "../app/ToastProvider";
+import { Icon } from "./Icon";
 import {
   createNotificationChannel,
   deleteNotificationChannel,
@@ -35,6 +37,7 @@ function summaryText(channel: NotificationChannel): string {
 export function NotificationChannels() {
   const { csrfToken, user } = useAuth();
   const { t } = usePreferences();
+  const { notify } = useToast();
   const queryClient = useQueryClient();
   const canManage = user?.permissions.includes("notifications.manage") ?? false;
 
@@ -102,6 +105,7 @@ export function NotificationChannels() {
       setPassword("");
       setShowForm(false);
       setNotice(t("channelCreated"));
+      notify(t("channelCreated"), "success");
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["notification-channels"] }),
         queryClient.invalidateQueries({ queryKey: ["notification-events"] }),
@@ -125,6 +129,7 @@ export function NotificationChannels() {
       await queryClient.invalidateQueries({
         queryKey: ["notification-channels"],
       });
+      notify(t("actionSucceeded"), "success");
     } catch (caught) {
       setError(errorMessage(caught));
     } finally {
@@ -139,6 +144,7 @@ export function NotificationChannels() {
     try {
       await testNotificationChannel(channel.id, csrfToken);
       setNotice(t("testQueued"));
+      notify(t("testQueued"), "success");
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["notification-channels"] }),
         queryClient.invalidateQueries({ queryKey: ["notification-events"] }),
@@ -160,6 +166,7 @@ export function NotificationChannels() {
     try {
       await deleteNotificationChannel(channel.id, csrfToken);
       setPendingDelete(null);
+      notify(t("actionSucceeded"), "success");
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["notification-channels"] }),
         queryClient.invalidateQueries({ queryKey: ["notification-events"] }),
@@ -174,7 +181,10 @@ export function NotificationChannels() {
   if (!canManage) {
     return (
       <section className="lb-card p-5">
-        <h2 className="text-lg font-semibold">{t("notificationChannels")}</h2>
+        <h2 className="flex items-center gap-2 text-lg font-semibold">
+          <Icon name="users" className="size-5 text-[var(--lb-accent)]" />
+          {t("notificationChannels")}
+        </h2>
         <p className="mt-4 text-sm lb-muted">{t("permissionsRequired")}</p>
       </section>
     );
@@ -183,12 +193,16 @@ export function NotificationChannels() {
   return (
     <section className="lb-card p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-lg font-semibold">{t("notificationChannels")}</h2>
+        <h2 className="flex items-center gap-2 text-lg font-semibold">
+          <Icon name="globe" className="size-5 text-[var(--lb-accent)]" />
+          {t("notificationChannels")}
+        </h2>
         <button
           type="button"
           onClick={() => setShowForm((current) => !current)}
           className="lb-btn"
         >
+          <Icon name={showForm ? "close" : "plus"} className="size-4" />
           {showForm ? t("cancel") : t("addChannel")}
         </button>
       </div>
@@ -316,6 +330,7 @@ export function NotificationChannels() {
             disabled={busy !== null}
             className="lb-btn lb-btn-primary"
           >
+            <Icon name="save" className="size-4" />
             {busy === "create" ? t("loading") : t("createChannel")}
           </button>
         </form>
@@ -358,6 +373,7 @@ export function NotificationChannels() {
                         disabled={busy !== null}
                         className="lb-btn py-1 text-xs"
                       >
+                        <Icon name="sync" className="size-3.5" />
                         {t("testNotification")}
                       </button>
                       <button
@@ -366,6 +382,7 @@ export function NotificationChannels() {
                         disabled={busy !== null}
                         className="lb-btn py-1 text-xs"
                       >
+                        <Icon name="settings" className="size-3.5" />
                         {channel.is_enabled ? t("inactive") : t("active")}
                       </button>
                       <button
@@ -374,6 +391,7 @@ export function NotificationChannels() {
                         disabled={busy !== null}
                         className="lb-btn lb-btn-danger py-1 text-xs"
                       >
+                        <Icon name="trash" className="size-3.5" />
                         {pendingDelete === channel.id
                           ? t("confirmDeleteChannel")
                           : t("deleteChannel")}

@@ -3,6 +3,8 @@ import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../app/AuthProvider";
 import { usePreferences } from "../app/PreferencesProvider";
+import { useToast } from "../app/ToastProvider";
+import { Icon } from "./Icon";
 import { deleteConnection } from "../lib/api";
 
 function errorMessage(error: unknown): string {
@@ -16,6 +18,7 @@ export function DeleteConnectionDialog({
 }) {
   const { csrfToken, user } = useAuth();
   const { t } = usePreferences();
+  const { notify } = useToast();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -40,6 +43,7 @@ export function DeleteConnectionDialog({
       await deleteConnection(connection.id, csrfToken);
       await queryClient.invalidateQueries({ queryKey: ["connections"] });
       close();
+      notify(t("deleteSucceeded"), "success");
       navigate("/connections");
     } catch (caught) {
       setError(errorMessage(caught));
@@ -55,6 +59,7 @@ export function DeleteConnectionDialog({
         onClick={() => setOpen(true)}
         className="lb-btn lb-btn-danger"
       >
+        <Icon name="trash" className="size-4" />
         {t("deleteList")}
       </button>
       {open ? (
@@ -93,6 +98,7 @@ export function DeleteConnectionDialog({
                 }
                 className="lb-btn lb-btn-danger"
               >
+                <Icon name="trash" className="size-4" />
                 {busy ? t("deleting") : t("deleteForever")}
               </button>
             </div>

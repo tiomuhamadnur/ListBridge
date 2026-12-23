@@ -1162,6 +1162,37 @@ authorization. - Restore runbook. - Security test, integration test,
 E2E. - Compose production hardening. - README dan operations guide. -
 Release image/version notification manual.
 
+Status: BERJALAN (2026-12-23). Backup manual melalui UI/API, checksum
+SHA-256 yang diverifikasi ulang saat download, authorization `backup.create`
+dan `backup.download`, audit event, serta pemberitahuan versi terbaru tanpa
+auto-update sudah diimplementasikan. Compose production menambahkan reverse
+proxy HTTPS, pemisahan network, secret files, container non-root/read-only,
+resource limits, healthcheck, dan log rotation. README memuat runbook restore.
+Verifikasi Docker: build dev, `cargo fmt`, Clippy, 82 unit test, 22
+integration test ignored, test migration dari database kosong, seluruh
+frontend checks (17 unit test), rebuild Compose, dan smoke liveness/readiness/
+login page lulus. Revisi UI/UX (mapping kolom lanjutan dengan include/hidden,
+urutan drag-and-drop, tipe PostgreSQL lengkap, preview contoh raw, edit koneksi
+dan kredensial, branding/tagline, toggle bahasa berbendera, dashboard metric
+cards role-aware, favicon) sudah diimplementasikan dan diverifikasi pada stack
+dev dan prod-localtest. Konversi `TIMESTAMPTZ` ke `TIMESTAMP` kini mengikuti
+nilai `TZ` dari `.env`/`.env.prod` (misalnya `TZ=Asia/Jakarta`): pool koneksi
+PostgreSQL menyetel session `TimeZone` dan penulisan kolom `TIMESTAMP` memakai
+`::timestamptz::timestamp`, sehingga nilai jam lokal konsisten; transisi tipe
+kebalikannya tetap ditolak. Integration backup membuat dump, memeriksa checksum,
+menguji izin download, mendeteksi file korup, lalu restore ke database
+terpisah dan mendekripsi credential dengan key yang sama. Stack Compose
+produksi diuji lokal pada project terisolasi dengan secret sementara dan
+sertifikat self-signed: semua service healthy, HTTP mengalihkan ke HTTPS,
+endpoint health/UI merespons 200, security headers terpasang, dan backup dapat
+dibuat, didaftar, serta diunduh. Pemeriksaan container mengonfirmasi app,
+worker, dan reverse proxy non-root/read-only tanpa capabilities; PostgreSQL
+tidak mengekspos port host. Ditemukan dan diperbaiki konfigurasi network
+frontend yang sebelumnya menghalangi publikasi port serta alias `app` yang
+diperlukan reverse proxy. Validasi kredensial/sertifikat deployment sebenarnya,
+browser E2E, dan review keamanan akhir masih terbuka. Jangan tandai fase selesai
+sampai butir tersebut divalidasi.
+
 Acceptance criteria: - Backup dapat dibuat dan checksum diverifikasi. -
 Restore diuji pada environment terpisah dengan encryption key yang
 benar. - Semua test kritis lulus. - Container berjalan non-root,

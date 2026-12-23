@@ -19,6 +19,8 @@ export interface ColumnPlan {
   previous_column_name: string | null;
   previous_type: string | null;
   is_sensitive: boolean;
+  is_included: boolean;
+  display_order: number;
 }
 
 export interface DdlStep {
@@ -48,6 +50,8 @@ export interface ColumnOverride {
   target_column_name?: string;
   target_type?: string;
   is_sensitive?: boolean;
+  is_included?: boolean;
+  display_order?: number;
 }
 
 export interface PlanRequest {
@@ -60,17 +64,93 @@ export interface ColumnDraft {
   target_column_name: string;
   target_type: string;
   is_sensitive: boolean;
+  is_included: boolean;
+  display_order: number;
 }
 
-export const ALLOWED_TARGET_TYPES = [
-  "TEXT",
-  "BOOLEAN",
-  "BIGINT",
-  "NUMERIC",
-  "DOUBLE PRECISION",
-  "TIMESTAMPTZ",
-  "JSONB",
+export interface ColumnMappingRow extends ColumnDraft {
+  display_name: string | null;
+  graph_type: string;
+  action?: string;
+  raw_sample?: unknown;
+}
+
+export function suggestedPostgresType(graphType: string): string {
+  switch (graphType.trim().toLowerCase()) {
+    case "text":
+    case "note":
+    case "choice":
+    case "string":
+    case "singleline":
+    case "multiline":
+      return "TEXT";
+    case "boolean":
+    case "bool":
+    case "yesno":
+      return "BOOLEAN";
+    case "integer":
+    case "int":
+    case "counter":
+      return "BIGINT";
+    case "number":
+    case "currency":
+      return "NUMERIC";
+    case "datetime":
+    case "date":
+    case "time":
+      return "TIMESTAMPTZ";
+    default:
+      return "JSONB";
+  }
+}
+
+export const TARGET_TYPE_GROUPS = [
+  { labelKey: "typeGroupText", types: ["TEXT", "VARCHAR", "CHAR"] },
+  {
+    labelKey: "typeGroupNumeric",
+    types: [
+      "SMALLINT",
+      "INTEGER",
+      "BIGINT",
+      "NUMERIC",
+      "REAL",
+      "DOUBLE PRECISION",
+      "MONEY",
+      "OID",
+    ],
+  },
+  {
+    labelKey: "typeGroupDateTime",
+    types: ["DATE", "TIME", "TIMETZ", "TIMESTAMP", "TIMESTAMPTZ", "INTERVAL"],
+  },
+  { labelKey: "typeGroupBoolean", types: ["BOOLEAN"] },
+  { labelKey: "typeGroupStructured", types: ["UUID", "JSON", "JSONB", "XML"] },
+  {
+    labelKey: "typeGroupNetwork",
+    types: ["INET", "CIDR", "MACADDR", "MACADDR8"],
+  },
+  { labelKey: "typeGroupBinary", types: ["BYTEA"] },
+  {
+    labelKey: "typeGroupGeometric",
+    types: ["POINT", "LINE", "LSEG", "BOX", "PATH", "POLYGON", "CIRCLE"],
+  },
+  {
+    labelKey: "typeGroupRange",
+    types: [
+      "INT4RANGE",
+      "INT8RANGE",
+      "NUMRANGE",
+      "TSRANGE",
+      "TSTZRANGE",
+      "DATERANGE",
+    ],
+  },
+  { labelKey: "typeGroupTextSearch", types: ["TSVECTOR", "TSQUERY"] },
 ] as const;
+
+export const ALLOWED_TARGET_TYPES = TARGET_TYPE_GROUPS.flatMap(
+  (group) => group.types,
+);
 
 export async function readApiError(response: Response): Promise<string> {
   try {
@@ -159,10 +239,18 @@ export function buildPlanRequest(
     if (draft.is_sensitive !== current.is_sensitive) {
       override.is_sensitive = draft.is_sensitive;
     }
+    if (draft.is_included !== current.is_included) {
+      override.is_included = draft.is_included;
+    }
+    if (draft.display_order !== current.display_order) {
+      override.display_order = draft.display_order;
+    }
     if (
       override.target_column_name !== undefined ||
       override.target_type !== undefined ||
-      override.is_sensitive !== undefined
+      override.is_sensitive !== undefined ||
+      override.is_included !== undefined ||
+      override.display_order !== undefined
     ) {
       request.overrides.push(override);
     }

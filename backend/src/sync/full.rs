@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::{PgPool, Postgres, QueryBuilder};
@@ -184,7 +184,8 @@ pub(super) enum BoundValue {
     Numeric(String),
     Double(f64),
     Timestamp(DateTime<Utc>),
-    Json(Value),
+    TypedText(String, &'static str),
+    Json(Value, &'static str),
 }
 
 impl BoundValue {
@@ -196,7 +197,7 @@ impl BoundValue {
             Self::Numeric(_) => "::numeric",
             Self::Double(_) => "::double precision",
             Self::Timestamp(_) => "::timestamptz",
-            Self::Json(_) => "::jsonb",
+            Self::TypedText(_, cast) | Self::Json(_, cast) => cast,
         }
     }
 
@@ -221,7 +222,10 @@ impl BoundValue {
             Self::Timestamp(v) => {
                 qb.push_bind(v);
             }
-            Self::Json(v) => {
+            Self::TypedText(v, _) => {
+                qb.push_bind(v);
+            }
+            Self::Json(v, _) => {
                 qb.push_bind(v);
             }
         }
@@ -234,6 +238,29 @@ pub(super) enum Cell {
     Value(Option<BoundValue>),
     Now,
     False,
+}
+
+fn as_scalar_text(value: &Value) -> Option<String> {
+    match value {
+        Value::String(value) => Some(value.clone()),
+        Value::Number(_) | Value::Bool(_) => Some(value.to_string()),
+        _ => None,
+    }
+}
+
+fn numeric_text(value: &Value) -> Option<String> {
+    match value {
+        Value::Number(value) => Some(value.to_string()),
+        Value::String(value) => {
+            let value = value.trim();
+            value
+                .parse::<f64>()
+                .ok()
+                .filter(|number| number.is_finite())?;
+            Some(value.to_string())
+        }
+        _ => None,
+    }
 }
 
 pub(super) fn convert_field(
@@ -254,7 +281,7 @@ pub(super) fn convert_field(
         )
     };
     let converted = match target_type {
-        "TEXT" => BoundValue::Text(match value {
+        "TEXT" | "VARCHAR" | "CHAR" => BoundValue::Text(match value {
             Value::String(s) => s.clone(),
             other => other.to_string(),
         }),
@@ -269,11 +296,19 @@ pub(super) fn convert_field(
             },
             _ => return Err(invalid()),
         }),
-        "BIGINT" => BoundValue::BigInt(match value {
-            Value::Number(n) => n.as_i64().ok_or_else(invalid)?,
-            Value::String(s) => s.trim().parse::<i64>().map_err(|_| invalid())?,
-            _ => return Err(invalid()),
-        }),
+        "SMALLINT" | "INTEGER" | "BIGINT" => {
+            let parsed = match value {
+                Value::Number(n) => n.as_i64().ok_or_else(invalid)?,
+                Value::String(s) => s.trim().parse::<i64>().map_err(|_| invalid())?,
+                _ => return Err(invalid()),
+            };
+            match target_type {
+                "SMALLINT" if i16::try_from(parsed).is_err() => return Err(invalid()),
+                "INTEGER" if i32::try_from(parsed).is_err() => return Err(invalid()),
+                _ => {}
+            }
+            BoundValue::BigInt(parsed)
+        }
         "NUMERIC" => {
             let text = match value {
                 Value::Number(n) => n.to_string(),
@@ -286,17 +321,107 @@ pub(super) fn convert_field(
             }
             BoundValue::Numeric(text)
         }
-        "DOUBLE PRECISION" => BoundValue::Double(match value {
-            Value::Number(n) => n.as_f64().ok_or_else(invalid)?,
-            Value::String(s) => s.trim().parse::<f64>().map_err(|_| invalid())?,
-            _ => return Err(invalid()),
-        }),
+        "REAL" | "DOUBLE PRECISION" => {
+            let parsed = match value {
+                Value::Number(n) => n.as_f64().ok_or_else(invalid)?,
+                Value::String(s) => s.trim().parse::<f64>().map_err(|_| invalid())?,
+                _ => return Err(invalid()),
+            };
+            if !parsed.is_finite() {
+                return Err(invalid());
+            }
+            BoundValue::Double(parsed)
+        }
+        "MONEY" => {
+            let text = numeric_text(value).ok_or_else(invalid)?;
+            BoundValue::TypedText(text, "::money")
+        }
+        "OID" => {
+            let text = numeric_text(value).ok_or_else(invalid)?;
+            text.parse::<u32>().map_err(|_| invalid())?;
+            BoundValue::TypedText(text, "::oid")
+        }
+        "DATE" => {
+            let text = value.as_str().ok_or_else(invalid)?;
+            let date = if text.len() >= 10 {
+                NaiveDate::parse_from_str(&text[..10], "%Y-%m-%d")
+            } else {
+                return Err(invalid());
+            }
+            .map_err(|_| invalid())?;
+            BoundValue::TypedText(date.to_string(), "::date")
+        }
+        "TIME" => {
+            let text = value.as_str().ok_or_else(invalid)?;
+            let time = text
+                .parse::<NaiveTime>()
+                .or_else(|_| NaiveTime::parse_from_str(text, "%H:%M"))
+                .map_err(|_| invalid())?;
+            BoundValue::TypedText(time.to_string(), "::time")
+        }
+        "TIMETZ" => BoundValue::TypedText(as_scalar_text(value).ok_or_else(invalid)?, "::timetz"),
+        "TIMESTAMP" => {
+            let text = value.as_str().ok_or_else(invalid)?;
+            let normalized = if let Ok(parsed) = DateTime::parse_from_rfc3339(text) {
+                parsed.to_rfc3339()
+            } else {
+                NaiveDateTime::parse_from_str(text, "%Y-%m-%dT%H:%M:%S%.f")
+                    .or_else(|_| NaiveDateTime::parse_from_str(text, "%Y-%m-%d %H:%M:%S%.f"))
+                    .map_err(|_| invalid())?
+                    .to_string()
+            };
+            BoundValue::TypedText(normalized, "::timestamptz::timestamp")
+        }
+        "INTERVAL" => {
+            BoundValue::TypedText(as_scalar_text(value).ok_or_else(invalid)?, "::interval")
+        }
         "TIMESTAMPTZ" => {
             let text = value.as_str().ok_or_else(invalid)?;
             let parsed = DateTime::parse_from_rfc3339(text).map_err(|_| invalid())?;
             BoundValue::Timestamp(parsed.with_timezone(&Utc))
         }
-        "JSONB" => BoundValue::Json(value.clone()),
+        "UUID" => {
+            let text = value.as_str().ok_or_else(invalid)?;
+            let uuid = Uuid::parse_str(text).map_err(|_| invalid())?;
+            BoundValue::TypedText(uuid.to_string(), "::uuid")
+        }
+        "JSON" => BoundValue::Json(value.clone(), "::json"),
+        "JSONB" => BoundValue::Json(value.clone(), "::jsonb"),
+        "XML" => BoundValue::TypedText(as_scalar_text(value).ok_or_else(invalid)?, "::xml"),
+        "BYTEA" => BoundValue::TypedText(as_scalar_text(value).ok_or_else(invalid)?, "::bytea"),
+        "INET" => BoundValue::TypedText(as_scalar_text(value).ok_or_else(invalid)?, "::inet"),
+        "CIDR" => BoundValue::TypedText(as_scalar_text(value).ok_or_else(invalid)?, "::cidr"),
+        "MACADDR" => BoundValue::TypedText(as_scalar_text(value).ok_or_else(invalid)?, "::macaddr"),
+        "MACADDR8" => {
+            BoundValue::TypedText(as_scalar_text(value).ok_or_else(invalid)?, "::macaddr8")
+        }
+        "POINT" => BoundValue::TypedText(as_scalar_text(value).ok_or_else(invalid)?, "::point"),
+        "LINE" => BoundValue::TypedText(as_scalar_text(value).ok_or_else(invalid)?, "::line"),
+        "LSEG" => BoundValue::TypedText(as_scalar_text(value).ok_or_else(invalid)?, "::lseg"),
+        "BOX" => BoundValue::TypedText(as_scalar_text(value).ok_or_else(invalid)?, "::box"),
+        "PATH" => BoundValue::TypedText(as_scalar_text(value).ok_or_else(invalid)?, "::path"),
+        "POLYGON" => BoundValue::TypedText(as_scalar_text(value).ok_or_else(invalid)?, "::polygon"),
+        "CIRCLE" => BoundValue::TypedText(as_scalar_text(value).ok_or_else(invalid)?, "::circle"),
+        "INT4RANGE" => {
+            BoundValue::TypedText(as_scalar_text(value).ok_or_else(invalid)?, "::int4range")
+        }
+        "INT8RANGE" => {
+            BoundValue::TypedText(as_scalar_text(value).ok_or_else(invalid)?, "::int8range")
+        }
+        "NUMRANGE" => {
+            BoundValue::TypedText(as_scalar_text(value).ok_or_else(invalid)?, "::numrange")
+        }
+        "TSRANGE" => BoundValue::TypedText(as_scalar_text(value).ok_or_else(invalid)?, "::tsrange"),
+        "TSTZRANGE" => {
+            BoundValue::TypedText(as_scalar_text(value).ok_or_else(invalid)?, "::tstzrange")
+        }
+        "DATERANGE" => {
+            BoundValue::TypedText(as_scalar_text(value).ok_or_else(invalid)?, "::daterange")
+        }
+        "TSVECTOR" => {
+            BoundValue::TypedText(as_scalar_text(value).ok_or_else(invalid)?, "::tsvector")
+        }
+        "TSQUERY" => BoundValue::TypedText(as_scalar_text(value).ok_or_else(invalid)?, "::tsquery"),
         _ => {
             return Err(SyncError::internal(format!(
                 "unsupported target type '{target_type}'"
@@ -482,14 +607,15 @@ pub(super) async fn load_target_mapping(
         graph_field_name: String,
         target_column_name: String,
         target_type: String,
+        is_included: bool,
     }
 
     let columns = sqlx::query_as::<_, ColumnRow>(
         r#"
-        SELECT graph_field_name, target_column_name, target_type
+        SELECT graph_field_name, target_column_name, target_type, is_included
         FROM sharepoint_column_mappings
         WHERE connection_id = $1
-        ORDER BY graph_field_name
+        ORDER BY display_order, graph_field_name
         "#,
     )
     .bind(connection_id)
@@ -509,6 +635,7 @@ pub(super) async fn load_target_mapping(
         version: row.version,
         columns: columns
             .into_iter()
+            .filter(|column| column.is_included)
             .map(|c| MappedColumn {
                 graph_field_name: c.graph_field_name,
                 target_column_name: c.target_column_name,
@@ -1089,6 +1216,20 @@ mod tests {
         assert!(convert_field(Some(&json!({"a": 1})), "TIMESTAMPTZ", "Created").is_err());
         assert!(convert_field(Some(&json!("maybe")), "BOOLEAN", "Active").is_err());
         assert!(convert_field(None, "TEXT", "Title").unwrap().is_none());
+    }
+
+    #[test]
+    fn timestamp_without_timezone_converts_using_session_timezone() {
+        let converted = convert_field(Some(&json!("2026-01-01T10:00:00Z")), "TIMESTAMP", "Tanggal")
+            .expect("convert")
+            .expect("value");
+        match converted {
+            BoundValue::TypedText(value, cast) => {
+                assert_eq!(value, "2026-01-01T10:00:00+00:00");
+                assert_eq!(cast, "::timestamptz::timestamp");
+            }
+            other => panic!("unexpected bound value: {other:?}"),
+        }
     }
 
     #[test]

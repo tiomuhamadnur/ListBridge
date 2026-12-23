@@ -3,7 +3,7 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 
 use axum::http::Uri;
-use secrecy::SecretString;
+use secrecy::{ExposeSecret, SecretString};
 
 #[derive(Debug)]
 pub struct Config {
@@ -19,6 +19,29 @@ pub struct Config {
     pub graph_tenant_id: Option<String>,
     pub graph_client_id: Option<String>,
     pub graph_authority: String,
+    pub timezone: String,
+}
+
+pub fn validate_timezone(input: &str) -> Result<String, String> {
+    let trimmed = input.trim();
+    if trimmed.is_empty()
+        || trimmed.len() > 64
+        || !trimmed
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '/' | '_' | '-' | '+'))
+    {
+        return Err("invalid TZ".to_string());
+    }
+    Ok(trimmed.to_string())
+}
+
+pub fn resolved_timezone() -> Result<String, String> {
+    if let Ok(value) = env::var("TZ")
+        && !value.trim().is_empty()
+    {
+        return validate_timezone(&value);
+    }
+    Ok("UTC".to_string())
 }
 
 pub fn parse_addr(input: &str) -> Result<SocketAddr, String> {
@@ -61,12 +84,20 @@ pub fn validate_origin(input: &str) -> Result<(), String> {
 
 impl Config {
     pub fn from_env() -> Result<Self, String> {
-        let database_url =
-            env::var("DATABASE_URL").map_err(|_| "DATABASE_URL is required".to_string())?;
-        if database_url.trim().is_empty() {
+        let database_url = if let Ok(path) = env::var("DATABASE_URL_FILE") {
+            crate::security::read_secret_file(path)
+                .map_err(|_| "DATABASE_URL_FILE is invalid".to_string())?
+        } else {
+            SecretString::from(
+                env::var("DATABASE_URL").map_err(|_| "DATABASE_URL is required".to_string())?,
+            )
+        };
+        if database_url.expose_secret().trim().is_empty() {
             return Err("DATABASE_URL is required".to_string());
         }
-        if !database_url.starts_with("postgres://") && !database_url.starts_with("postgresql://") {
+        if !database_url.expose_secret().starts_with("postgres://")
+            && !database_url.expose_secret().starts_with("postgresql://")
+        {
             return Err("DATABASE_URL must be a PostgreSQL URL".to_string());
         }
 
@@ -117,10 +148,11 @@ impl Config {
             &env::var("LISTBRIDGE_GRAPH_AUTHORITY")
                 .unwrap_or_else(|_| "https://login.microsoftonline.com".to_string()),
         )?;
+        let timezone = resolved_timezone()?;
 
         Ok(Self {
             bind_addr,
-            database_url: SecretString::from(database_url),
+            database_url,
             log_level,
             static_dir,
             cors_allowed_origins,
@@ -131,6 +163,7 @@ impl Config {
             graph_tenant_id,
             graph_client_id,
             graph_authority,
+            timezone,
         })
     }
 
@@ -153,6 +186,7 @@ impl Config {
             graph_tenant_id: None,
             graph_client_id: None,
             graph_authority: "https://login.microsoftonline.com".to_string(),
+            timezone: "UTC".to_string(),
         }
     }
 }
@@ -163,6 +197,7 @@ mod tests {
     use super::parse_addr;
     use super::validate_graph_authority;
     use super::validate_origin;
+    use super::validate_timezone;
     use secrecy::SecretString;
     use std::net::SocketAddr;
 
@@ -197,6 +232,17 @@ mod tests {
         );
         assert!(validate_graph_authority("http://evil.example.test").is_err());
         assert!(validate_graph_authority("").is_err());
+    }
+
+    #[test]
+    fn validates_timezone_names() {
+        assert_eq!(
+            validate_timezone(" Asia/Jakarta ").expect("valid timezone"),
+            "Asia/Jakarta"
+        );
+        assert_eq!(validate_timezone("UTC").expect("valid timezone"), "UTC");
+        assert!(validate_timezone("").is_err());
+        assert!(validate_timezone("Asia/Jakarta'; DROP TABLE x; --").is_err());
     }
 
     #[test]

@@ -5,7 +5,7 @@ use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
 use axum::{
     Json, Router,
-    routing::{delete, get, post},
+    routing::{get, post, put},
 };
 use secrecy::{ExposeSecret, SecretString};
 use serde::{Deserialize, Serialize};
@@ -25,6 +25,23 @@ pub struct CreateConnectionRequest {
     pub list_id: String,
     pub username: Option<String>,
     pub password: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct UpdateConnectionRequest {
+    pub name: String,
+    pub username: Option<String>,
+    pub password: Option<String>,
+}
+
+impl std::fmt::Debug for UpdateConnectionRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("UpdateConnectionRequest")
+            .field("name", &self.name)
+            .field("username", &self.username)
+            .field("password", &self.password.as_ref().map(|_| "[REDACTED]"))
+            .finish()
+    }
 }
 
 impl std::fmt::Debug for CreateConnectionRequest {
@@ -104,7 +121,10 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/api/connections/test", post(test_connection))
         .route("/api/connections/preview", post(preview_connection_sample))
-        .route("/api/connections/{id}", delete(delete_connection))
+        .route(
+            "/api/connections/{id}",
+            put(update_connection).delete(delete_connection),
+        )
         .route("/api/connections/{id}/preview", get(preview_connection))
 }
 
@@ -263,6 +283,131 @@ async fn create_connection(
     .await;
     match tx.commit().await {
         Ok(()) => (axum::http::StatusCode::CREATED, Json(json!({"id": id}))).into_response(),
+        Err(_) => internal(),
+    }
+}
+
+async fn update_connection(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    user: AuthUser,
+    Path(id): Path<Uuid>,
+    Json(payload): Json<UpdateConnectionRequest>,
+) -> Response {
+    if let Err(resp) = require_permission(&user, "connections.update") {
+        return resp;
+    }
+    if let Err(resp) = require_csrf(&headers, &user) {
+        return resp;
+    }
+    let name = payload.name.trim();
+    if name.is_empty() {
+        return bad_request("invalid_name");
+    }
+
+    let username = payload
+        .username
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty());
+    let password = payload
+        .password
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty());
+    let credentials_changed = username.is_some() || password.is_some();
+
+    let mut tx = match state.pool.begin().await {
+        Ok(tx) => tx,
+        Err(_) => return internal(),
+    };
+    let locked: Option<Uuid> =
+        match sqlx::query_scalar("SELECT id FROM sharepoint_connections WHERE id = $1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await
+        {
+            Ok(locked) => locked,
+            Err(_) => return internal(),
+        };
+    if locked.is_none() {
+        return not_found();
+    }
+
+    let stored_credential = if credentials_changed {
+        let current = match repo::load_credential(&mut tx, id).await {
+            Ok(Some(encrypted)) => {
+                let secret = match decrypt_credential(&encrypted, &state.encryption_key) {
+                    Ok(secret) => secret,
+                    Err(_) => return internal(),
+                };
+                let current: StoredRopcCredential =
+                    match serde_json::from_str(secret.expose_secret()) {
+                        Ok(current) => current,
+                        Err(_) => return internal(),
+                    };
+                if current.kind != "ropc_v1" {
+                    return bad_request("unsupported_credential_kind");
+                }
+                Some(current)
+            }
+            Ok(None) => None,
+            Err(_) => return internal(),
+        };
+        let updated = match (current, username, password) {
+            (Some(current), username, password) => StoredRopcCredential {
+                kind: "ropc_v1".to_string(),
+                username: username.unwrap_or(current.username),
+                password: password.unwrap_or(current.password),
+            },
+            (None, Some(username), Some(password)) => StoredRopcCredential {
+                kind: "ropc_v1".to_string(),
+                username,
+                password,
+            },
+            (None, _, _) => return bad_request("username_and_password_required_together"),
+        };
+        if updated.username.trim().is_empty() || updated.password.is_empty() {
+            return bad_request("invalid_credential");
+        }
+        let serialized = match serde_json::to_string(&updated) {
+            Ok(value) => SecretString::from(value),
+            Err(_) => return internal(),
+        };
+        match encrypt_credential(&serialized, &state.encryption_key) {
+            Ok(encrypted) => Some(encrypted),
+            Err(_) => return internal(),
+        }
+    } else {
+        None
+    };
+
+    if let Err(db_error) = repo::update(&mut tx, id, name, stored_credential.as_ref()).await {
+        if db_error
+            .as_database_error()
+            .is_some_and(|error| error.is_unique_violation())
+        {
+            return error(
+                axum::http::StatusCode::CONFLICT,
+                "connection_name_taken",
+                Some(json!({"message": "connection name is already in use"})),
+            );
+        }
+        return internal();
+    }
+    if audit::append(
+        &mut tx,
+        Some(user.id),
+        "connections.updated",
+        Some("connection"),
+        Some(&id.to_string()),
+        Some(&json!({"name": name, "credential_changed": credentials_changed})),
+    )
+    .await
+    .is_err()
+    {
+        return internal();
+    }
+    match tx.commit().await {
+        Ok(()) => Json(json!({"ok": true})).into_response(),
         Err(_) => internal(),
     }
 }

@@ -3,13 +3,16 @@ import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "../app/AuthProvider";
 import { usePreferences } from "../app/PreferencesProvider";
+import { useToast } from "../app/ToastProvider";
+import { ColumnMappingEditor } from "../components/ColumnMappingEditor";
+import { Icon } from "../components/Icon";
+import { fetchSavedPreview } from "../lib/api";
 import {
-  ALLOWED_TARGET_TYPES,
   buildPlanRequest,
   fetchConnections,
   fetchSchema,
   postSchema,
-  type ColumnDraft,
+  type ColumnMappingRow,
   type SchemaPlan,
 } from "../lib/schema";
 
@@ -17,43 +20,46 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "request_failed";
 }
 
-function draftsFromPlan(plan: SchemaPlan): ColumnDraft[] {
+function draftsFromPlan(plan: SchemaPlan): ColumnMappingRow[] {
   return plan.columns.map((column) => ({
     graph_field_name: column.graph_field_name,
+    display_name: column.display_name,
+    graph_type: column.graph_type,
+    action: column.action,
     target_column_name: column.target_column_name,
     target_type: column.target_type,
     is_sensitive: column.is_sensitive,
+    is_included: column.is_included,
+    display_order: column.display_order,
   }));
-}
-
-function updateDraft(
-  drafts: ColumnDraft[],
-  field: string,
-  patch: Partial<ColumnDraft>,
-): ColumnDraft[] {
-  return drafts.map((draft) =>
-    draft.graph_field_name === field ? { ...draft, ...patch } : draft,
-  );
 }
 
 export function Schema() {
   const { user, csrfToken } = useAuth();
   const { t } = usePreferences();
+  const { notify } = useToast();
   const [searchParams] = useSearchParams();
   const requestedConnectionId = searchParams.get("connection_id") ?? "";
+  const [connectionId, setConnectionId] = useState("");
   const canManage = user?.permissions.includes("schema.manage") ?? false;
+  const canTest = user?.permissions.includes("connections.test") ?? false;
   const connectionsQuery = useQuery({
     queryKey: ["connections"],
     queryFn: fetchConnections,
     enabled: canManage,
     retry: false,
   });
+  const previewQuery = useQuery({
+    queryKey: ["connection-preview", connectionId],
+    queryFn: () => fetchSavedPreview(connectionId),
+    enabled: Boolean(connectionId) && canTest,
+    retry: false,
+  });
 
-  const [connectionId, setConnectionId] = useState("");
   const [baseline, setBaseline] = useState<SchemaPlan | null>(null);
   const [plan, setPlan] = useState<SchemaPlan | null>(null);
   const [targetTable, setTargetTable] = useState("");
-  const [drafts, setDrafts] = useState<ColumnDraft[]>([]);
+  const [drafts, setDrafts] = useState<ColumnMappingRow[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -91,6 +97,25 @@ export function Schema() {
     }
   }, [connectionId, loadBaseline]);
 
+  useEffect(() => {
+    const rawFields = previewQuery.data?.items[0]?.fields;
+    if (
+      !rawFields ||
+      typeof rawFields !== "object" ||
+      Array.isArray(rawFields)
+    ) {
+      return;
+    }
+    setDrafts((current) =>
+      current.map((draft) => ({
+        ...draft,
+        raw_sample: (rawFields as Record<string, unknown>)[
+          draft.graph_field_name
+        ],
+      })),
+    );
+  }, [baseline, previewQuery.data]);
+
   async function run(operation: "preview" | "apply") {
     if (!baseline || !connectionId) {
       return;
@@ -112,11 +137,15 @@ export function Schema() {
         setTargetTable(result.target_table);
         setDrafts(draftsFromPlan(result));
         setNotice(t("settingsSaved"));
+        notify(t("listMappingSaved"), "success");
       } else {
         setNotice(t("previewSuccess"));
+        notify(t("previewSuccess"), "success");
       }
     } catch (caught) {
-      setError(errorMessage(caught));
+      const message = errorMessage(caught);
+      setError(message);
+      notify(message, "error");
     } finally {
       setBusy(false);
     }
@@ -130,7 +159,12 @@ export function Schema() {
         <p className="text-xs font-semibold uppercase tracking-widest text-[var(--lb-accent)]">
           {t("appName")}
         </p>
-        <h1 className="mt-2 text-2xl font-bold">{t("schema")}</h1>
+        <div className="mt-2 flex items-center gap-3">
+          <span className="lb-page-heading-icon">
+            <Icon name="schema" className="size-5" />
+          </span>
+          <h1 className="text-2xl font-bold tracking-tight">{t("schema")}</h1>
+        </div>
       </div>
 
       <section className="lb-card p-5 sm:p-8">
@@ -170,6 +204,11 @@ export function Schema() {
                 {errorMessage(connectionsQuery.error)}
               </p>
             ) : null}
+            {previewQuery.isError && canTest ? (
+              <p className="lb-alert-warn mt-4">
+                {t("sampleUnavailable")}: {errorMessage(previewQuery.error)}
+              </p>
+            ) : null}
             {error ? <p className="lb-alert-error mt-6">{error}</p> : null}
             {notice ? <p className="lb-alert-ok mt-6">{notice}</p> : null}
 
@@ -188,102 +227,11 @@ export function Schema() {
                   </span>
                 </div>
 
-                <div className="mt-6 overflow-x-auto rounded-xl border border-[var(--lb-border)]">
-                  <table className="lb-table">
-                    <thead>
-                      <tr>
-                        <th>Graph field</th>
-                        <th>Tipe Graph</th>
-                        <th>Aksi</th>
-                        <th>Target column</th>
-                        <th>Target type</th>
-                        <th>Sensitif</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {drafts.map((draft) => {
-                        const column = plan.columns.find(
-                          (item) =>
-                            item.graph_field_name === draft.graph_field_name,
-                        );
-                        return (
-                          <tr key={draft.graph_field_name}>
-                            <td className="font-mono text-xs">
-                              {draft.graph_field_name}
-                            </td>
-                            <td className="lb-muted">
-                              {column?.graph_type ?? ""}
-                            </td>
-                            <td className="text-xs lb-link">
-                              {column?.action ?? ""}
-                            </td>
-                            <td>
-                              <input
-                                value={draft.target_column_name}
-                                disabled={busy}
-                                onChange={(event) =>
-                                  setDrafts(
-                                    updateDraft(
-                                      drafts,
-                                      draft.graph_field_name,
-                                      {
-                                        target_column_name: event.target.value,
-                                      },
-                                    ),
-                                  )
-                                }
-                                className="lb-input mt-0 py-1 font-mono text-xs"
-                              />
-                            </td>
-                            <td>
-                              <select
-                                value={draft.target_type}
-                                disabled={busy}
-                                onChange={(event) =>
-                                  setDrafts(
-                                    updateDraft(
-                                      drafts,
-                                      draft.graph_field_name,
-                                      {
-                                        target_type: event.target.value,
-                                      },
-                                    ),
-                                  )
-                                }
-                                className="lb-input mt-0 py-1 font-mono text-xs"
-                              >
-                                {ALLOWED_TARGET_TYPES.map((type) => (
-                                  <option key={type} value={type}>
-                                    {type}
-                                  </option>
-                                ))}
-                              </select>
-                            </td>
-                            <td className="text-center">
-                              <input
-                                type="checkbox"
-                                checked={draft.is_sensitive}
-                                disabled={busy}
-                                onChange={(event) =>
-                                  setDrafts(
-                                    updateDraft(
-                                      drafts,
-                                      draft.graph_field_name,
-                                      {
-                                        is_sensitive: event.target.checked,
-                                      },
-                                    ),
-                                  )
-                                }
-                                className="accent-[var(--lb-accent)]"
-                              />
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
+                <ColumnMappingEditor
+                  rows={drafts}
+                  onChange={setDrafts}
+                  disabled={busy}
+                />
 
                 {plan.warnings.length ? (
                   <ul
@@ -321,6 +269,7 @@ export function Schema() {
                     onClick={() => void run("preview")}
                     className="lb-btn"
                   >
+                    <Icon name="eye" className="size-4" />
                     {t("previewMapping")}
                   </button>
                   <button
@@ -329,6 +278,7 @@ export function Schema() {
                     onClick={() => void run("apply")}
                     className="lb-btn lb-btn-primary"
                   >
+                    <Icon name="save" className="size-4" />
                     {t("applySchema")}
                   </button>
                 </div>

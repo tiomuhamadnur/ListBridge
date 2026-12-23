@@ -412,6 +412,12 @@ pub async fn process_job(
     }
 }
 
+fn write_worker_heartbeat() {
+    let path = std::env::var("LISTBRIDGE_WORKER_HEARTBEAT_FILE")
+        .unwrap_or_else(|_| "/tmp/worker_heartbeat".to_string());
+    let _ = std::fs::write(path, Utc::now().timestamp().to_string());
+}
+
 pub async fn run_worker_loop(
     pool: PgPool,
     state: AppState,
@@ -426,9 +432,11 @@ pub async fn run_worker_loop(
         encryption_key: state.encryption_key.clone(),
     };
     tokio::pin!(shutdown);
+    write_worker_heartbeat();
     loop {
         tokio::select! {
             _ = ticker.tick() => {
+                write_worker_heartbeat();
                 match scheduler::dispatch_due_schedules(&pool, Utc::now()).await {
                     Ok(outcome) if outcome.dispatched.is_empty()
                         && outcome.skipped_overlap.is_empty()

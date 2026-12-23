@@ -14,10 +14,12 @@ use tower_http::services::{ServeDir, ServeFile};
 
 use crate::admin;
 use crate::auth::{self, AuthState};
+use crate::backup;
 use crate::connections;
 use crate::data;
 use crate::housekeeping;
 use crate::notifications;
+use crate::release;
 use crate::schema;
 use crate::security::EncryptionKey;
 use crate::sync;
@@ -124,10 +126,12 @@ pub fn routes_with_graph_base(
         .route("/api/{*path}", get(api_not_found))
         .merge(auth::routes())
         .merge(admin::routes())
+        .merge(backup::routes())
         .merge(connections::routes())
         .merge(data::routes())
         .merge(notifications::routes())
         .merge(housekeeping::routes())
+        .merge(release::routes())
         .merge(schema::routes())
         .merge(sync::routes())
         .with_state(state)

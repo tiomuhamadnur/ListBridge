@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../app/AuthProvider";
 import { usePreferences } from "../app/PreferencesProvider";
+import { useToast } from "../app/ToastProvider";
+import { Icon } from "./Icon";
 import {
   fetchRetention,
   runHousekeeping,
@@ -24,6 +26,7 @@ const defaults: RetentionValues = {
 export function RetentionSettings() {
   const { csrfToken, user } = useAuth();
   const { t } = usePreferences();
+  const { notify } = useToast();
   const queryClient = useQueryClient();
   const canManage = user?.permissions.includes("settings.manage") ?? false;
   const retention = useQuery({
@@ -50,6 +53,7 @@ export function RetentionSettings() {
     try {
       await updateRetention(values, csrfToken);
       setNotice(t("retentionSaved"));
+      notify(t("retentionSaved"), "success");
       await queryClient.invalidateQueries({ queryKey: ["retention"] });
     } catch (caught) {
       setError(errorMessage(caught));
@@ -67,6 +71,10 @@ export function RetentionSettings() {
       setReport(result.report);
       setNotice(
         result.skipped ? t("housekeepingSkipped") : t("housekeepingDone"),
+      );
+      notify(
+        result.skipped ? t("housekeepingSkipped") : t("housekeepingDone"),
+        result.skipped ? "info" : "success",
       );
     } catch (caught) {
       setError(errorMessage(caught));
@@ -133,6 +141,7 @@ export function RetentionSettings() {
           disabled={busy !== null}
           className="lb-btn lb-btn-primary"
         >
+          <Icon name="save" className="size-4" />
           {busy === "save" ? t("loading") : t("saveRetention")}
         </button>
         <button
@@ -141,6 +150,7 @@ export function RetentionSettings() {
           disabled={busy !== null}
           className="lb-btn"
         >
+          <Icon name="clock" className="size-4" />
           {busy === "run" ? t("loading") : t("runHousekeeping")}
         </button>
       </div>

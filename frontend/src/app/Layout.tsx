@@ -2,121 +2,158 @@ import { useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
 import { useAuth } from "./AuthProvider";
 import { usePreferences } from "./PreferencesProvider";
-import { PreferenceControls } from "../components/PreferenceControls";
+import { AppFooter } from "../components/AppFooter";
+import { Icon, type IconName } from "../components/Icon";
+import { ProfileMenu } from "../components/ProfileMenu";
+
+interface NavigationItem {
+  to: string;
+  label: string;
+  icon: IconName;
+  end?: boolean;
+}
+
+function NavigationLink({
+  item,
+  closeMenu,
+}: {
+  item: NavigationItem;
+  closeMenu?: () => void;
+}) {
+  return (
+    <NavLink
+      to={item.to}
+      end={item.end}
+      onClick={closeMenu}
+      className={({ isActive }) =>
+        `lb-nav-item group ${isActive ? "lb-nav-item-active" : ""}`
+      }
+    >
+      <Icon name={item.icon} className="size-[1.125rem] shrink-0" />
+      <span>{item.label}</span>
+      <Icon
+        name="arrowRight"
+        className="ml-auto size-3.5 opacity-0 group-hover:opacity-70"
+      />
+    </NavLink>
+  );
+}
 
 export function Layout() {
-  const { user, logout } = useAuth();
+  const { user } = useAuth();
   const { t } = usePreferences();
   const [menuOpen, setMenuOpen] = useState(false);
   const permissions = user?.permissions ?? [];
 
-  const links = [
-    {
-      to: "/",
-      label: t("dashboard"),
-      show: permissions.includes("dashboard.read"),
-    },
-    {
-      to: "/connections",
-      label: t("connections"),
-      show: permissions.includes("connections.read"),
-    },
-    {
-      to: "/schema",
-      label: t("schema"),
-      show: permissions.includes("schema.manage"),
-    },
-    {
-      to: "/admin/users",
-      label: t("users"),
-      show:
-        permissions.includes("users.manage") ||
-        permissions.includes("roles.manage"),
-    },
-    { to: "/settings", label: t("settings"), show: true },
-  ].filter((link) => link.show);
+  const workspaceLinks: NavigationItem[] = [
+    ...(permissions.includes("dashboard.read")
+      ? [
+          {
+            to: "/",
+            label: t("dashboard"),
+            icon: "dashboard" as const,
+            end: true,
+          },
+        ]
+      : []),
+    ...(permissions.includes("connections.read")
+      ? [
+          {
+            to: "/connections",
+            label: t("connections"),
+            icon: "connections" as const,
+          },
+        ]
+      : []),
+  ];
+  const adminLinks: NavigationItem[] = [
+    ...(permissions.includes("schema.manage")
+      ? [{ to: "/schema", label: t("schema"), icon: "schema" as const }]
+      : []),
+    ...(permissions.includes("users.manage") ||
+    permissions.includes("roles.manage")
+      ? [{ to: "/admin/users", label: t("users"), icon: "users" as const }]
+      : []),
+    { to: "/settings", label: t("settings"), icon: "settings" },
+  ];
+
+  function navigation(closeMenu?: () => void) {
+    return (
+      <nav aria-label={t("workspace")}>
+        {workspaceLinks.length ? (
+          <>
+            <p className="lb-sidebar-section !mt-0 !border-t-0 !pt-0">
+              {t("workspace")}
+            </p>
+            <div className="space-y-1">
+              {workspaceLinks.map((item) => (
+                <NavigationLink
+                  key={item.to}
+                  item={item}
+                  closeMenu={closeMenu}
+                />
+              ))}
+            </div>
+          </>
+        ) : null}
+        <p className="lb-sidebar-section">{t("administration")}</p>
+        <div className="space-y-1">
+          {adminLinks.map((item) => (
+            <NavigationLink key={item.to} item={item} closeMenu={closeMenu} />
+          ))}
+        </div>
+      </nav>
+    );
+  }
 
   return (
-    <div className="lb-page flex flex-col lg:flex-row">
-      <header className="flex items-center justify-between gap-3 border-b border-[var(--lb-border)] bg-[var(--lb-surface)] px-4 py-3 lg:hidden">
-        <div>
-          <p className="text-sm font-bold tracking-wide text-[var(--lb-accent)]">
-            {t("appName")}
-          </p>
-          <p className="text-xs lb-muted">{t("tagline")}</p>
+    <div className="lb-page flex min-h-screen flex-col lg:flex-row">
+      <aside className="hidden w-64 shrink-0 border-r border-[var(--lb-border)] bg-[var(--lb-surface)] px-4 py-6 lg:sticky lg:top-0 lg:flex lg:h-screen lg:flex-col">
+        <div className="flex items-center gap-3 px-2">
+          <span className="lb-brand-mark size-10 rounded-xl">
+            <Icon name="database" className="size-5" />
+          </span>
+          <div>
+            <p className="text-base font-bold tracking-tight">{t("appName")}</p>
+            <p className="mt-0.5 text-[0.68rem] lb-muted">{t("tagline")}</p>
+          </div>
         </div>
-        <button
-          type="button"
-          className="lb-btn py-1 text-xs"
-          onClick={() => setMenuOpen((open) => !open)}
-        >
-          {menuOpen ? t("cancel") : t("dashboard")}
-        </button>
-      </header>
-
-      {menuOpen ? (
-        <nav className="border-b border-[var(--lb-border)] bg-[var(--lb-surface)] p-3 lg:hidden">
-          {links.map((link) => (
-            <NavLink
-              key={link.to}
-              to={link.to}
-              end={link.to === "/"}
-              onClick={() => setMenuOpen(false)}
-              className={({ isActive }) =>
-                `lb-nav-item ${isActive ? "lb-nav-item-active" : ""}`
-              }
-            >
-              {link.label}
-            </NavLink>
-          ))}
-        </nav>
-      ) : null}
-
-      <aside className="hidden w-60 shrink-0 border-r border-[var(--lb-border)] bg-[var(--lb-surface)] p-4 lg:block">
-        <div className="px-2">
-          <p className="text-lg font-bold tracking-wide text-[var(--lb-accent)]">
-            {t("appName")}
-          </p>
-          <p className="mt-1 text-xs lb-muted">{t("tagline")}</p>
-        </div>
-        <nav className="mt-6 space-y-1">
-          {links.map((link) => (
-            <NavLink
-              key={link.to}
-              to={link.to}
-              end={link.to === "/"}
-              className={({ isActive }) =>
-                `lb-nav-item ${isActive ? "lb-nav-item-active" : ""}`
-              }
-            >
-              {link.label}
-            </NavLink>
-          ))}
-        </nav>
+        <div className="mt-8 flex-1">{navigation()}</div>
       </aside>
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--lb-border)] bg-[var(--lb-surface)] px-4 py-3 sm:px-6">
-          <div className="hidden sm:block">
-            <p className="text-sm font-semibold">{user?.email}</p>
-            <p className="text-xs lb-muted">
-              {permissions.length} {t("permissions").toLowerCase()}
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <PreferenceControls />
+      <div className="flex min-h-screen min-w-0 flex-1 flex-col">
+        <header className="lb-topbar flex items-center justify-between gap-3 px-4 py-3 sm:px-6">
+          <div className="flex items-center gap-3 lg:hidden">
             <button
               type="button"
-              className="lb-btn py-1 text-xs"
-              onClick={() => void logout()}
+              className="lb-btn !min-h-10 !p-2"
+              aria-label={menuOpen ? t("closeMenu") : t("menu")}
+              aria-expanded={menuOpen}
+              onClick={() => setMenuOpen((open) => !open)}
             >
-              {t("logout")}
+              <Icon name={menuOpen ? "close" : "menu"} className="size-5" />
             </button>
+            <div>
+              <p className="text-sm font-bold tracking-tight">{t("appName")}</p>
+              <p className="text-[0.65rem] lb-muted">{t("tagline")}</p>
+            </div>
           </div>
+          <div className="hidden flex-1 lg:block">
+            <p className="text-xs font-medium lb-muted">{t("tagline")}</p>
+          </div>
+          <ProfileMenu />
         </header>
-        <main className="mx-auto w-full max-w-7xl flex-1 p-4 sm:p-6">
+
+        {menuOpen ? (
+          <div className="border-b border-[var(--lb-border)] bg-[var(--lb-surface)] px-4 py-4 lg:hidden">
+            {navigation(() => setMenuOpen(false))}
+          </div>
+        ) : null}
+
+        <main className="mx-auto w-full max-w-7xl flex-1 p-4 sm:p-6 lg:p-8">
           <Outlet />
         </main>
+        <AppFooter />
       </div>
     </div>
   );

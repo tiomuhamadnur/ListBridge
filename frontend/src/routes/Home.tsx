@@ -2,12 +2,58 @@ import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "../app/AuthProvider";
 import { usePreferences } from "../app/PreferencesProvider";
+import { Icon, type IconName } from "../components/Icon";
 import {
   fetchConnections,
   fetchLive,
   fetchMaintenance,
   fetchReady,
+  fetchVersion,
 } from "../lib/api";
+
+function MetricCard({
+  icon,
+  title,
+  value,
+  detail,
+  to,
+  tone = "accent",
+}: {
+  icon: IconName;
+  title: string;
+  value: string;
+  detail?: string;
+  to?: string;
+  tone?: "accent" | "success" | "warn";
+}) {
+  const body = (
+    <>
+      <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider lb-muted">
+        <span
+          className={`grid size-8 place-items-center rounded-lg ${
+            tone === "success"
+              ? "bg-emerald-500/15 text-emerald-500"
+              : tone === "warn"
+                ? "bg-amber-500/15 text-amber-500"
+                : "bg-[color-mix(in_srgb,var(--lb-accent)_16%,transparent)] text-[var(--lb-accent)]"
+          }`}
+        >
+          <Icon name={icon} className="size-4" />
+        </span>
+        {title}
+      </div>
+      <p className="lb-metric-value">{value}</p>
+      {detail ? <p className="lb-metric-label">{detail}</p> : null}
+    </>
+  );
+  return to ? (
+    <Link to={to} className="lb-metric-card block">
+      {body}
+    </Link>
+  ) : (
+    <section className="lb-metric-card">{body}</section>
+  );
+}
 
 export function Home() {
   const { user } = useAuth();
@@ -15,6 +61,14 @@ export function Home() {
   const permissions = user?.permissions ?? [];
   const canReadConnections = permissions.includes("connections.read");
   const canManageSettings = permissions.includes("settings.manage");
+  const isAdministrator = permissions.some((permission) =>
+    ["users.manage", "roles.manage", "settings.manage"].includes(permission),
+  );
+  const roleLabel = user?.is_superadmin
+    ? t("superadmin")
+    : isAdministrator
+      ? t("administrator")
+      : t("operator");
 
   const live = useQuery({ queryKey: ["health", "live"], queryFn: fetchLive });
   const ready = useQuery({
@@ -31,18 +85,54 @@ export function Home() {
     queryFn: fetchConnections,
     enabled: canReadConnections,
   });
+  const version = useQuery({ queryKey: ["version"], queryFn: fetchVersion });
+
+  const allConnections = connections.data ?? [];
+  const activeConnections = allConnections.filter(
+    (connection) => connection.is_enabled,
+  ).length;
+  const healthy = live.data === "ok" && ready.data?.status === "ok";
 
   return (
     <div className="space-y-6">
-      <div>
-        <p className="text-xs font-semibold uppercase tracking-widest text-[var(--lb-accent)]">
-          {t("appName")}
-        </p>
-        <h1 className="mt-2 text-2xl font-bold">{t("dashboard")}</h1>
-        <p className="mt-1 text-sm lb-muted">
-          {user?.email} · {permissions.length} {t("permissions").toLowerCase()}
-        </p>
+      <div className="lb-card relative overflow-hidden p-5 sm:p-7">
+        <div className="absolute -right-16 -top-16 size-56 rounded-full bg-[color-mix(in_srgb,var(--lb-accent)_14%,transparent)]" />
+        <div className="relative">
+          <p className="text-xs font-semibold uppercase tracking-widest text-[var(--lb-accent)]">
+            {t("appName")}
+          </p>
+          <div className="mt-2 flex items-center gap-3">
+            <span className="lb-page-heading-icon">
+              <Icon name="dashboard" className="size-5" />
+            </span>
+            <h1 className="text-2xl font-bold tracking-tight">
+              {t("dashboard")}
+            </h1>
+          </div>
+          <p className="mt-2 text-sm lb-muted">
+            {t("welcomeBack")} {user?.email?.split("@")[0]} · v
+            {version.data?.current_version ?? "…"}
+          </p>
+        </div>
       </div>
+
+      {version.data?.update_available ? (
+        <div className="lb-alert-warn">
+          <strong>{t("updateAvailable")}</strong>:{" "}
+          {version.data.current_version} → {version.data.latest_version}
+          <p className="mt-1 text-xs">{t("manualUpdateHint")}</p>
+          {version.data.release_url ? (
+            <a
+              href={version.data.release_url}
+              target="_blank"
+              rel="noreferrer"
+              className="lb-link mt-1 inline-block text-xs hover:underline"
+            >
+              {t("releaseNotes")}
+            </a>
+          ) : null}
+        </div>
+      ) : null}
 
       {maintenance.data?.enabled ? (
         <div className="lb-alert-warn">
@@ -51,110 +141,69 @@ export function Home() {
         </div>
       ) : null}
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        <section className="lb-card p-5">
-          <h2 className="text-sm font-semibold">{t("health")}</h2>
-          <dl className="mt-4 space-y-2 text-sm">
-            <div className="flex justify-between gap-2">
-              <dt className="lb-muted">{t("live")}</dt>
-              <dd>
-                {live.isPending ? t("loading") : (live.data ?? t("error"))}
-              </dd>
-            </div>
-            <div className="flex justify-between gap-2">
-              <dt className="lb-muted">{t("ready")}</dt>
-              <dd>
-                {ready.isPending
-                  ? t("loading")
-                  : (ready.data?.status ?? t("error"))}
-              </dd>
-            </div>
-          </dl>
-        </section>
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        {canReadConnections ? (
+          <MetricCard
+            icon="connections"
+            title={t("connections")}
+            value={
+              connections.isPending
+                ? "…"
+                : connections.isError
+                  ? t("error")
+                  : String(allConnections.length)
+            }
+            detail={`${activeConnections} ${t("activeConnections").toLowerCase()}`}
+            to="/connections"
+          />
+        ) : null}
 
-        <section className="lb-card p-5">
-          <h2 className="text-sm font-semibold">{t("connections")}</h2>
-          <p className="mt-4 text-3xl font-bold">
-            {connections.isPending
+        <MetricCard
+          icon="server"
+          title={t("health")}
+          value={
+            live.isPending || ready.isPending
               ? "…"
-              : connections.isError
-                ? t("error")
-                : (connections.data?.length ?? 0)}
-          </p>
-          <p className="mt-2 text-xs lb-muted">{t("tagline")}</p>
-        </section>
+              : healthy
+                ? t("active")
+                : t("inactive")
+          }
+          detail={`${t("live")}: ${live.data ?? "-"} · ${t("ready")}: ${ready.data?.status ?? "-"}`}
+          tone={healthy ? "success" : "warn"}
+        />
 
-        <section className="lb-card p-5">
-          <h2 className="text-sm font-semibold">{t("maintenanceMode")}</h2>
-          <p className="mt-4 text-lg font-semibold">
-            {canManageSettings
-              ? maintenance.isPending
-                ? t("loading")
+        <MetricCard
+          icon="shield"
+          title={t("yourAccess")}
+          value={roleLabel}
+          detail={`${permissions.length} ${t("permissions").toLowerCase()}`}
+        />
+
+        {canManageSettings ? (
+          <MetricCard
+            icon="settings"
+            title={t("maintenanceMode")}
+            value={
+              maintenance.isPending
+                ? "…"
                 : maintenance.data?.enabled
                   ? t("active")
                   : t("inactive")
-              : t("permissionsRequired")}
-          </p>
-        </section>
-      </div>
-
-      <section className="lb-card p-5">
-        <h2 className="text-sm font-semibold">{t("connections")}</h2>
-        {canReadConnections ? (
-          connections.data?.length ? (
-            <ul className="mt-4 grid gap-3 md:grid-cols-2">
-              {connections.data.map((connection) => (
-                <li
-                  key={connection.id}
-                  className="rounded-lg border border-[var(--lb-border)] p-4"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="font-semibold">{connection.name}</span>
-                    <span className="lb-badge">
-                      {connection.is_enabled ? t("active") : t("inactive")}
-                    </span>
-                  </div>
-                  <p className="mt-1 text-xs lb-muted">
-                    {connection.site_url} · {connection.list_id}
-                  </p>
-                  <Link
-                    to={`/connections/${connection.id}`}
-                    className="lb-link mt-3 inline-block text-sm hover:underline"
-                  >
-                    {t("openDetail")}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="mt-4 text-sm lb-muted">
-              {connections.isPending ? t("loading") : t("noConnections")}
-            </p>
-          )
+            }
+            detail={t("settings")}
+            to="/settings"
+            tone={maintenance.data?.enabled ? "warn" : "success"}
+          />
         ) : (
-          <p className="mt-4 text-sm lb-muted">{t("permissionsRequired")}</p>
+          <MetricCard
+            icon="server"
+            title={t("currentVersion")}
+            value={version.data?.current_version ?? "…"}
+            detail={
+              version.data?.update_available ? t("updateAvailable") : t("live")
+            }
+          />
         )}
-      </section>
-
-      <div className="flex flex-wrap gap-3">
-        {permissions.includes("connections.create") ? (
-          <Link to="/connections" className="lb-btn lb-btn-primary">
-            {t("addList")}
-          </Link>
-        ) : null}
-        {permissions.includes("schema.manage") ? (
-          <Link to="/schema" className="lb-btn">
-            {t("schema")}
-          </Link>
-        ) : null}
-        {permissions.includes("users.manage") ? (
-          <Link to="/admin/users" className="lb-btn">
-            {t("users")}
-          </Link>
-        ) : null}
-        <Link to="/settings" className="lb-btn">
-          {t("settings")}
-        </Link>
       </div>
     </div>
   );

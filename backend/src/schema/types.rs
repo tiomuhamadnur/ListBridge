@@ -2,14 +2,49 @@ use serde::{Deserialize, Serialize};
 
 use super::SchemaError;
 
-pub const ALLOWED_TARGET_TYPES: [&str; 7] = [
+pub const ALLOWED_TARGET_TYPES: &[&str] = &[
     "TEXT",
+    "VARCHAR",
+    "CHAR",
+    "SMALLINT",
+    "INTEGER",
     "BOOLEAN",
     "BIGINT",
     "NUMERIC",
+    "REAL",
     "DOUBLE PRECISION",
+    "MONEY",
+    "OID",
+    "DATE",
+    "TIME",
+    "TIMETZ",
+    "TIMESTAMP",
     "TIMESTAMPTZ",
+    "INTERVAL",
+    "UUID",
+    "JSON",
     "JSONB",
+    "XML",
+    "BYTEA",
+    "INET",
+    "CIDR",
+    "MACADDR",
+    "MACADDR8",
+    "POINT",
+    "LINE",
+    "LSEG",
+    "BOX",
+    "PATH",
+    "POLYGON",
+    "CIRCLE",
+    "INT4RANGE",
+    "INT8RANGE",
+    "NUMRANGE",
+    "TSRANGE",
+    "TSTZRANGE",
+    "DATERANGE",
+    "TSVECTOR",
+    "TSQUERY",
 ];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -56,12 +91,22 @@ pub fn is_safe_transition(from: &str, to: &str) -> bool {
     }
     matches!(
         (from.as_str(), to.as_str()),
-        ("BIGINT", "NUMERIC")
+        ("SMALLINT", "INTEGER")
+            | ("SMALLINT", "BIGINT")
+            | ("SMALLINT", "NUMERIC")
+            | ("INTEGER", "BIGINT")
+            | ("INTEGER", "NUMERIC")
+            | ("BIGINT", "NUMERIC")
             | ("BIGINT", "TEXT")
             | ("NUMERIC", "TEXT")
             | ("BOOLEAN", "TEXT")
+            | ("DATE", "TEXT")
+            | ("TIME", "TEXT")
+            | ("TIMESTAMP", "TEXT")
             | ("TIMESTAMPTZ", "TEXT")
+            | ("UUID", "TEXT")
             | ("DOUBLE PRECISION", "TEXT")
+            | ("TIMESTAMPTZ", "TIMESTAMP")
     )
 }
 
@@ -104,10 +149,14 @@ mod tests {
     fn rejects_unsafe_transitions_and_unknown_types() {
         assert!(is_safe_transition("BIGINT", "NUMERIC"));
         assert!(is_safe_transition("NUMERIC", "TEXT"));
+        assert!(is_safe_transition("TIMESTAMPTZ", "TIMESTAMP"));
+        assert!(!is_safe_transition("TIMESTAMP", "TIMESTAMPTZ"));
         assert!(!is_safe_transition("TEXT", "BIGINT"));
         assert!(!is_safe_transition("JSONB", "TEXT"));
         assert!(!is_safe_transition("NUMERIC", "DOUBLE PRECISION"));
-        assert!(validate_target_type("bytea").is_err());
+        assert!(validate_target_type("bytea").is_ok());
+        assert_eq!(validate_target_type("bytea").unwrap(), "BYTEA");
+        assert!(validate_target_type("serial").is_err());
         let err =
             ensure_safe_transition("Title", "TEXT", "BIGINT", "override").expect_err("unsafe");
         assert_eq!(err.code, "unsafe_type_change");

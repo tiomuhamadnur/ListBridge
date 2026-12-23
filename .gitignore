@@ -5,10 +5,14 @@
 *.key
 *.pem
 secrets/
+deploy/certs/
+deploy/secrets/
+deploy/prod-localtest.override.yml
 spikes/phase-0/evidence/
 *.dump
 *.sql.gz
 *.bak
+backups/
 target/
 node_modules/
 dist/

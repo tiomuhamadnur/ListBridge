@@ -3,7 +3,9 @@ import { Link, useParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "../app/AuthProvider";
 import { usePreferences } from "../app/PreferencesProvider";
+import { useToast } from "../app/ToastProvider";
 import { DeleteConnectionDialog } from "../components/DeleteConnectionDialog";
+import { Icon } from "../components/Icon";
 import {
   ApiError,
   fetchConnections,
@@ -13,6 +15,7 @@ import {
   fetchSyncRuns,
   fetchSyncState,
   runSync,
+  updateConnection,
   updateSchedule,
   type ConnectionPreviewResult,
   type SyncMode,
@@ -34,6 +37,7 @@ export function ConnectionDetail() {
   const { id = "" } = useParams();
   const { csrfToken, user } = useAuth();
   const { t } = usePreferences();
+  const { notify } = useToast();
   const queryClient = useQueryClient();
   const permissions = user?.permissions ?? [];
   const canReadLogs = permissions.includes("logs.read");
@@ -41,6 +45,7 @@ export function ConnectionDetail() {
   const canPause = permissions.includes("sync.pause");
   const canReadConnections = permissions.includes("connections.read");
   const canTestConnections = permissions.includes("connections.test");
+  const canEditConnection = permissions.includes("connections.update");
 
   const connections = useQuery({
     queryKey: ["connections"],
@@ -82,6 +87,17 @@ export function ConnectionDetail() {
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [editName, setEditName] = useState("");
+  const [editUsername, setEditUsername] = useState("");
+  const [editPassword, setEditPassword] = useState("");
+  const [editError, setEditError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (connection && !editing) {
+      setEditName(connection.name);
+    }
+  }, [connection, editing]);
 
   useEffect(() => {
     if (schedule.data) {
@@ -106,6 +122,7 @@ export function ConnectionDetail() {
     try {
       await runSync(id, mode, csrfToken);
       setNotice(t("syncStarted"));
+      notify(t("syncStarted"), "success");
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["sync-runs", id] }),
         queryClient.invalidateQueries({ queryKey: ["sync-state", id] }),
@@ -137,6 +154,7 @@ export function ConnectionDetail() {
       setJobType(updated.job_type as SyncMode);
       setIsPaused(updated.is_paused);
       setNotice(t("scheduleUpdated"));
+      notify(t("scheduleUpdated"), "success");
       await queryClient.invalidateQueries({ queryKey: ["sync-schedule", id] });
     } catch (caught) {
       setError(errorMessage(caught));
@@ -152,8 +170,38 @@ export function ConnectionDetail() {
     try {
       setPreview(await fetchSavedPreview(id));
       setNotice(t("previewSuccess"));
+      notify(t("previewSuccess"), "success");
     } catch (caught) {
       setError(errorMessage(caught));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function saveConnection(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy("edit");
+    setEditError(null);
+    setError(null);
+    setNotice(null);
+    try {
+      await updateConnection(
+        id,
+        {
+          name: editName.trim(),
+          username: editUsername.trim() || undefined,
+          password: editPassword || undefined,
+        },
+        csrfToken,
+      );
+      setEditUsername("");
+      setEditPassword("");
+      setEditing(false);
+      setNotice(t("connectionUpdated"));
+      notify(t("connectionUpdated"), "success");
+      await queryClient.invalidateQueries({ queryKey: ["connections"] });
+    } catch (caught) {
+      setEditError(errorMessage(caught));
     } finally {
       setBusy(null);
     }
@@ -169,13 +217,19 @@ export function ConnectionDetail() {
             </Link>{" "}
             / {t("connectionDetail")}
           </p>
-          <h1 className="mt-2 text-2xl font-bold">
-            {connection?.name ?? t("connectionDetail")}
-          </h1>
+          <div className="mt-2 flex items-center gap-3">
+            <span className="lb-page-heading-icon size-10 rounded-xl">
+              <Icon name="connections" className="size-5" />
+            </span>
+            <h1 className="text-2xl font-bold tracking-tight">
+              {connection?.name ?? t("connectionDetail")}
+            </h1>
+          </div>
         </div>
         <div className="flex flex-wrap gap-2">
           {canReadConnections ? (
             <Link to={`/connections/${id}/data`} className="lb-btn">
+              <Icon name="database" className="size-4" />
               {t("viewData")}
             </Link>
           ) : null}
@@ -184,6 +238,7 @@ export function ConnectionDetail() {
               to={`/schema?connection_id=${encodeURIComponent(id)}`}
               className="lb-btn"
             >
+              <Icon name="schema" className="size-4" />
               {t("schema")}
             </Link>
           ) : null}
@@ -198,7 +253,13 @@ export function ConnectionDetail() {
 
       <div className="grid gap-4 lg:grid-cols-2">
         <section className="lb-card p-5">
-          <h2 className="text-sm font-semibold">{t("overview")}</h2>
+          <h2 className="flex items-center gap-2 text-sm font-semibold">
+            <Icon
+              name="connections"
+              className="size-4 text-[var(--lb-accent)]"
+            />
+            {t("overview")}
+          </h2>
           {connection ? (
             <dl className="mt-4 space-y-2 text-sm">
               <div className="flex justify-between gap-3">
@@ -236,7 +297,10 @@ export function ConnectionDetail() {
         </section>
 
         <section className="lb-card p-5">
-          <h2 className="text-sm font-semibold">{t("state")}</h2>
+          <h2 className="flex items-center gap-2 text-sm font-semibold">
+            <Icon name="sync" className="size-4 text-[var(--lb-accent)]" />
+            {t("state")}
+          </h2>
           {!canReadLogs ? (
             <p className="mt-4 text-sm lb-muted">{t("permissionsRequired")}</p>
           ) : state.isPending ? (
@@ -278,8 +342,120 @@ export function ConnectionDetail() {
         </section>
       </div>
 
+      {canEditConnection && connection ? (
+        <section className="lb-card p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="flex items-center gap-2 text-sm font-semibold">
+              <Icon
+                name="connections"
+                className="size-4 text-[var(--lb-accent)]"
+              />
+              {t("editConnection")}
+            </h2>
+            {!editing ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditError(null);
+                  setEditUsername("");
+                  setEditPassword("");
+                  setEditing(true);
+                }}
+                className="lb-btn py-1 text-xs"
+              >
+                {t("edit")}
+              </button>
+            ) : null}
+          </div>
+          {editing ? (
+            <form onSubmit={saveConnection} className="mt-4 space-y-4">
+              {editError ? <p className="lb-alert-error">{editError}</p> : null}
+              <div className="grid gap-4 sm:grid-cols-2">
+                <label className="lb-label">
+                  {t("connectionName")}
+                  <input
+                    required
+                    value={editName}
+                    onChange={(event) => setEditName(event.target.value)}
+                    className="lb-input"
+                  />
+                </label>
+                <label className="lb-label">
+                  {t("siteUrl")}
+                  <input
+                    value={connection.site_url}
+                    readOnly
+                    disabled
+                    className="lb-input font-mono text-xs"
+                  />
+                </label>
+                <label className="lb-label">
+                  {t("listNameOrId")}
+                  <input
+                    value={connection.list_id}
+                    readOnly
+                    disabled
+                    className="lb-input font-mono text-xs"
+                  />
+                </label>
+                <label className="lb-label">
+                  {t("username")}
+                  <input
+                    autoComplete="username"
+                    value={editUsername}
+                    onChange={(event) => setEditUsername(event.target.value)}
+                    placeholder={t("leaveBlankToKeep")}
+                    className="lb-input"
+                  />
+                </label>
+                <label className="lb-label">
+                  {t("password")}
+                  <input
+                    type="password"
+                    autoComplete="new-password"
+                    value={editPassword}
+                    onChange={(event) => setEditPassword(event.target.value)}
+                    placeholder={t("leaveBlankToKeep")}
+                    className="lb-input"
+                  />
+                </label>
+              </div>
+              <p className="text-xs lb-muted">{t("credentialUpdateHint")}</p>
+              <div className="flex flex-wrap gap-3">
+                <button
+                  type="submit"
+                  disabled={busy !== null}
+                  className="lb-btn lb-btn-primary"
+                >
+                  <Icon name="save" className="size-4" />
+                  {t("save")}
+                </button>
+                <button
+                  type="button"
+                  disabled={busy !== null}
+                  onClick={() => {
+                    setEditing(false);
+                    setEditError(null);
+                    setEditUsername("");
+                    setEditPassword("");
+                  }}
+                  className="lb-btn"
+                >
+                  {t("cancel")}
+                </button>
+              </div>
+            </form>
+          ) : (
+            <p className="mt-3 text-xs lb-muted">{t("connectionEditHint")}</p>
+          )}
+        </section>
+      ) : null}
+
       <section className="lb-card p-5">
-        <h2 className="text-sm font-semibold">{t("syncNow")}</h2>
+        <h2 className="flex items-center gap-2 text-sm font-semibold">
+          <Icon name="sync" className="size-4 text-[var(--lb-accent)]" />
+          {t("syncNow")}
+        </h2>
         {!canRunSync ? (
           <p className="mt-4 text-sm lb-muted">{t("permissionsRequired")}</p>
         ) : (
@@ -292,6 +468,16 @@ export function ConnectionDetail() {
                 onClick={() => void trigger(mode)}
                 className="lb-btn lb-btn-primary"
               >
+                <Icon
+                  name={
+                    mode === "full"
+                      ? "database"
+                      : mode === "incremental"
+                        ? "sync"
+                        : "checkCircle"
+                  }
+                  className="size-4"
+                />
                 {busy === mode
                   ? t("loading")
                   : mode === "full"
@@ -306,7 +492,10 @@ export function ConnectionDetail() {
       </section>
 
       <section className="lb-card p-5">
-        <h2 className="text-sm font-semibold">{t("schedule")}</h2>
+        <h2 className="flex items-center gap-2 text-sm font-semibold">
+          <Icon name="clock" className="size-4 text-[var(--lb-accent)]" />
+          {t("schedule")}
+        </h2>
         {!canReadLogs ? (
           <p className="mt-4 text-sm lb-muted">{t("permissionsRequired")}</p>
         ) : schedule.isPending ? (
@@ -403,7 +592,10 @@ export function ConnectionDetail() {
       ) : null}
 
       <section className="lb-card p-5">
-        <h2 className="text-sm font-semibold">{t("history")}</h2>
+        <h2 className="flex items-center gap-2 text-sm font-semibold">
+          <Icon name="clock" className="size-4 text-[var(--lb-accent)]" />
+          {t("history")}
+        </h2>
         {!canReadLogs ? (
           <p className="mt-4 text-sm lb-muted">{t("permissionsRequired")}</p>
         ) : runs.data?.length ? (
@@ -447,7 +639,10 @@ export function ConnectionDetail() {
       </section>
 
       <section className="lb-card p-5">
-        <h2 className="text-sm font-semibold">{t("jobs")}</h2>
+        <h2 className="flex items-center gap-2 text-sm font-semibold">
+          <Icon name="server" className="size-4 text-[var(--lb-accent)]" />
+          {t("jobs")}
+        </h2>
         {!canReadLogs ? (
           <p className="mt-4 text-sm lb-muted">{t("permissionsRequired")}</p>
         ) : jobs.data?.length ? (

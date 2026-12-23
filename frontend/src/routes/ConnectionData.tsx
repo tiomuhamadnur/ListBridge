@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "../app/AuthProvider";
 import { usePreferences } from "../app/PreferencesProvider";
+import { Icon } from "../components/Icon";
 import { DeleteConnectionDialog } from "../components/DeleteConnectionDialog";
 import {
   ApiError,
@@ -220,9 +221,14 @@ export function ConnectionData() {
             </Link>{" "}
             / {t("data")}
           </p>
-          <h1 className="mt-2 text-2xl font-bold">
-            {connection?.name ?? t("data")}
-          </h1>
+          <div className="mt-2 flex items-center gap-3">
+            <span className="lb-page-heading-icon">
+              <Icon name="database" className="size-5" />
+            </span>
+            <h1 className="text-2xl font-bold tracking-tight">
+              {connection?.name ?? t("data")}
+            </h1>
+          </div>
           {data ? (
             <p className="mt-1 text-xs lb-muted">
               {data.target_schema}.{data.target_table}
@@ -235,10 +241,12 @@ export function ConnectionData() {
               to={`/schema?connection_id=${encodeURIComponent(id)}`}
               className="lb-btn"
             >
+              <Icon name="schema" className="size-4" />
               {t("schema")}
             </Link>
           ) : null}
           <Link to={`/connections/${id}`} className="lb-btn">
+            <Icon name="connections" className="size-4" />
             {t("openDetail")}
           </Link>
           {connection ? (
