@@ -1,21 +1,21 @@
 # Graph Report - ListBridge  (2026-12-23)
 
 ## Corpus Check
-- 120 files · ~77,831 words
+- 120 files · ~82,383 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
-- 1705 nodes · 4595 edges · 120 communities (61 shown, 59 thin omitted)
-- Extraction: 96% EXTRACTED · 4% INFERRED · 0% AMBIGUOUS · INFERRED: 164 edges (avg confidence: 0.8)
+- 1732 nodes · 4734 edges · 119 communities (58 shown, 61 thin omitted)
+- Extraction: 97% EXTRACTED · 3% INFERRED · 0% AMBIGUOUS · INFERRED: 165 edges (avg confidence: 0.8)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `b678eada`
+- Built from commit: `30703231`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
 ## Community Hubs (Navigation)
-- test_graph_spike.py
+- json
 - EncryptionKey
 - AppState
 - devDependencies
@@ -32,7 +32,7 @@
 - manager.rs
 - graph_spike.py
 - ropc.rs
-- AccessToken
+- audit.rs
 - sync.rs
 - phase8_incremental_sync_integration.rs
 - dependencies
@@ -65,7 +65,7 @@
 - record
 - package.json
 - telemetry/mod.rs
-- phase3_auth_integration.rs
+- .fmt
 - queue.rs
 - @tailwindcss/vite
 - @types/react
@@ -107,36 +107,35 @@
 - usePreferences
 - SyncError
 - phase7_full_sync_integration.rs
+- graph/mod.rs
+- Settings.tsx
 - AuthError
-- useAuth
-- .new
 - phase9_scheduler_queue_integration.rs
 - Any
-- append_with_actor_type
+- phase3_auth_integration.rs
 - FlowTests
 - RedactionTests
 - ClassificationTests
 - phase12_backup_restore_integration.rs
-- PreferencesProvider.tsx
+- i18n.ts
 - tailwindcss
-- AuthProvider.tsx
+- App.tsx
 - RetentionSettings.tsx
 - health.ts
 - data/mod.rs
 - phase5_graph_integration.rs
 - eslint-plugin-react-hooks
-- health/mod.rs
-- release/mod.rs
 - phase4_security_integration.rs
+- release/mod.rs
+- NotificationChannels.tsx
 - housekeeping/mod.rs
-- ConnectionData.tsx
-- BackupSettings.tsx
+- UrlTests
 
 ## God Nodes (most connected - your core abstractions)
 1. `AppState` - 74 edges
 2. `AuthUser` - 60 edges
-3. `SyncError` - 52 edges
-4. `require_permission()` - 47 edges
+3. `SyncError` - 53 edges
+4. `require_permission()` - 46 edges
 5. `apiRequest()` - 45 edges
 6. `usePreferences()` - 43 edges
 7. `AuthError` - 34 edges
@@ -168,43 +167,43 @@
 - **ROPC optional pilot decision** — adr_ropc_decision, adr_tenant_owned_public_client, p0s_sanitized_evidence [EXTRACTED 1.00]
 - **ListBridge Agent Workflow Guardrails** — _opencode_skills_listbridge_workflow_skill_listbridge_workflow_skill, _opencode_skills_listbridge_docker_verification_skill_listbridge_docker_verification_skill, _opencode_skills_listbridge_security_review_skill_listbridge_security_review_skill, _opencode_agents_listbridge_implementer_listbridge_implementer_agent, _opencode_agents_listbridge_reviewer_listbridge_reviewer_agent [INFERRED 0.85]
 
-## Communities (120 total, 59 thin omitted)
+## Communities (119 total, 61 thin omitted)
 
-### Community 0 - "test_graph_spike.py"
-Cohesion: 0.14
-Nodes (8): contextlib, io, os, pathlib, UrlTests, tempfile, unittest, unittest_mock
+### Community 0 - "json"
+Cohesion: 0.18
+Nodes (8): contextlib, io, json, os, pathlib, tempfile, unittest, unittest_mock
 
 ### Community 1 - "EncryptionKey"
-Cohesion: 0.10
-Nodes (42): Aes256Gcm, ConnectionSummary, create(), create_with_credential(), CredentialRow, get(), list(), load_credential() (+34 more)
+Cohesion: 0.07
+Nodes (58): Aes256Gcm, api_not_found(), live_endpoint_returns_ok(), ready(), routes(), routes_with_graph_base(), Arc, AuthState (+50 more)
 
 ### Community 2 - "AppState"
 Cohesion: 0.05
-Nodes (120): assign_role(), AssignRoleRequest, bad_request(), conflict(), create_role(), create_user(), CreateRoleRequest, CreateUserRequest (+112 more)
+Nodes (126): assign_role(), AssignRoleRequest, bad_request(), conflict(), create_role(), create_user(), CreateRoleRequest, CreateUserRequest (+118 more)
 
 ### Community 3 - "devDependencies"
 Cohesion: 0.13
 Nodes (15): eslint, @eslint/js, devDependencies, eslint, @eslint/js, globals, prettier, @types/react-dom (+7 more)
 
 ### Community 4 - "connections/mod.rs"
-Cohesion: 0.15
-Nodes (39): require_csrf(), bad_request(), build_stored_credential(), build_stored_credential_rejects_partial_credentials(), create_connection(), CreateConnectionRequest, delete_connection(), error() (+31 more)
+Cohesion: 0.14
+Nodes (40): require_csrf(), bad_request(), build_stored_credential(), build_stored_credential_rejects_partial_credentials(), create_connection(), CreateConnectionRequest, delete_connection(), error() (+32 more)
 
 ### Community 5 - "security/mod.rs"
 Cohesion: 0.09
-Nodes (27): argon2, AsRef, BootstrapResult, PgConnection, Result, SecretString, String, Uuid (+19 more)
+Nodes (26): argon2, AsRef, BootstrapResult, PgConnection, Result, SecretString, String, Uuid (+18 more)
 
 ### Community 6 - "client.rs"
-Cohesion: 0.15
-Nodes (22): ColumnResponse, ColumnsResponse, encode_path_segment(), GraphClient, GraphErrorBody, GraphErrorEnvelope, ItemResponse, ItemsResponse (+14 more)
+Cohesion: 0.14
+Nodes (24): ColumnResponse, ColumnsResponse, encode_path_segment(), graph_message_truncation_is_utf8_safe(), GraphClient, GraphErrorBody, GraphErrorEnvelope, ItemResponse (+16 more)
 
 ### Community 7 - "AddListWizard.tsx"
 Cohesion: 0.09
 Nodes (33): AddListWizard(), entityLabel(), sampleValue(), Step, suggestedTargetTable(), ColumnMappingEditor(), displayRaw(), ConnectionPreviewResult (+25 more)
 
 ### Community 8 - "notifications/mod.rs"
-Cohesion: 0.11
-Nodes (58): ChannelRow, ChannelSummary, claim_next(), config_summary(), create_channel(), CreateChannelInput, decrypt_config(), default_tls() (+50 more)
+Cohesion: 0.10
+Nodes (64): ChannelRow, ChannelSummary, claim_next(), config_summary(), create_channel(), CreateChannelInput, decrypt_config(), default_tls() (+56 more)
 
 ### Community 9 - "users.rs"
 Cohesion: 0.28
@@ -212,7 +211,7 @@ Nodes (21): assign_role(), count_active_superadmins(), find_auth_by_email(), fin
 
 ### Community 10 - "config/mod.rs"
 Cohesion: 0.12
-Nodes (30): acquire, Config, debug_output_redacts_database_url(), parse_addr(), parses_valid_address(), resolved_timezone(), Option, PathBuf (+22 more)
+Nodes (32): acquire, Config, debug_output_redacts_database_url(), parse_addr(), parses_valid_address(), resolved_timezone(), Option, PathBuf (+24 more)
 
 ### Community 11 - "rbac.rs"
 Cohesion: 0.29
@@ -232,15 +231,15 @@ Nodes (83): GraphColumn, identifier_rules(), IdentifierRules, is_internal_table(
 
 ### Community 15 - "graph_spike.py"
 Cohesion: 0.15
-Nodes (19): argparse, datetime, Exception, hashlib, re, assert_no_secrets(), finalize_evidence(), load_config() (+11 more)
+Nodes (18): argparse, datetime, Exception, hashlib, re, assert_no_secrets(), finalize_evidence(), load_config() (+10 more)
 
 ### Community 16 - "ropc.rs"
-Cohesion: 0.12
-Nodes (16): classify_aadsts_error(), classify_reqwest_error(), redact_description(), redaction_truncates(), RopcAuthProvider, RopcConfig, Client, Error (+8 more)
+Cohesion: 0.11
+Nodes (19): AuthErrorKind, classify_graph_status(), classify_aadsts_error(), classify_reqwest_error(), redact_description(), redaction_truncates(), redaction_truncates_multibyte_text_safely(), RopcAuthProvider (+11 more)
 
-### Community 17 - "AccessToken"
-Cohesion: 0.22
-Nodes (7): StaticProvider, AccessToken, DateTime, Default, Utc, token_cache_returns_only_valid_token(), TokenCache
+### Community 17 - "audit.rs"
+Cohesion: 0.56
+Nodes (9): append(), append_system(), append_with_actor_type(), Error, Option, PgConnection, Result, Uuid (+1 more)
 
 ### Community 18 - "sync.rs"
 Cohesion: 0.13
@@ -275,24 +274,20 @@ Cohesion: 0.50
 Nodes (4): OAuth Authorization Code + PKCE and app-only client credentials alternatives, AuthProvider interface decision, ADR decision: ROPC optional and tenant-specific for pilot, Tenant-owned public client requirement
 
 ### Community 26 - "api.ts"
-Cohesion: 0.06
-Nodes (61): NotificationChannels(), summaryText(), ApiErrorBody, apiRequest(), assignRole(), buildConnectionDataPath(), ConnectionDataPage, ConnectionSummary (+53 more)
+Cohesion: 0.07
+Nodes (55): ApiErrorBody, apiRequest(), assignRole(), buildConnectionDataPath(), ConnectionDataPage, ConnectionSummary, createBackup(), CreateConnectionInput (+47 more)
 
 ### Community 48 - "scripts"
 Cohesion: 0.25
 Nodes (8): scripts, build, dev, format, format:check, lint, test, typecheck
 
 ### Community 49 - "record"
-Cohesion: 0.43
-Nodes (6): recent_failures(), record(), Error, Option, PgConnection, Result
+Cohesion: 0.46
+Nodes (7): recent_failures(), recent_failures_by_ip(), record(), Error, Option, PgConnection, Result
 
 ### Community 50 - "package.json"
 Cohesion: 0.40
 Nodes (4): name, private, type, version
-
-### Community 52 - "phase3_auth_integration.rs"
-Cohesion: 0.30
-Nodes (15): body_json(), login(), request(), Option, PgPool, Response, Router, String (+7 more)
 
 ### Community 53 - "queue.rs"
 Cohesion: 0.11
@@ -300,7 +295,7 @@ Nodes (36): connect(), migrate(), Error, PgPool, Result, SecretString, claim_nex
 
 ### Community 68 - "backup/mod.rs"
 Cohesion: 0.11
-Nodes (41): AxumPath, audit_backup(), backup_dir(), BackupError, BackupRow, BackupSummary, create_backup(), create_backup_handler() (+33 more)
+Nodes (44): AxumPath, audit_backup(), backup_dir(), BackupError, BackupRow, BackupSummary, cleanup_stale_backups(), create_backup() (+36 more)
 
 ### Community 83 - "phase6_schema_integration.rs"
 Cohesion: 0.20
@@ -315,56 +310,56 @@ Cohesion: 0.16
 Nodes (35): dispatch_due_schedules(), DispatchOutcome, ensure_schedule(), get_maintenance(), get_schedule(), get_schedule_conn(), get_schedule_handler(), maintenance_state() (+27 more)
 
 ### Community 93 - "usePreferences"
-Cohesion: 0.17
-Nodes (19): Layout(), NavigationItem, usePreferences(), ToastContext, ToastContextValue, ToastItem, ToastKind, ToastProvider() (+11 more)
+Cohesion: 0.14
+Nodes (27): useAuth(), Layout(), NavigationItem, PreferencesContext, usePreferences(), RequireAuth(), ToastContext, ToastContextValue (+19 more)
 
 ### Community 94 - "SyncError"
 Cohesion: 0.07
-Nodes (89): AuthProvider, GraphConnector, GraphListItem, Debug, Value, MetadataContext, Vec, all_column_names() (+81 more)
+Nodes (92): AuthProvider, GraphConnector, GraphListItem, Debug, Value, MetadataContext, Vec, all_column_names() (+84 more)
 
 ### Community 95 - "phase7_full_sync_integration.rs"
 Cohesion: 0.18
 Nodes (29): body_bytes(), body_json(), body_json_status(), column(), fixture_full_sync_batch_failure_marks_run_failed_without_false_success(), fixture_full_sync_paginates_upserts_idempotently_and_logs_progress(), item(), login() (+21 more)
 
-### Community 96 - "AuthError"
+### Community 96 - "graph/mod.rs"
 Cohesion: 0.12
-Nodes (18): actionable_block_flags(), AuthError, AuthErrorKind, classify_graph_status(), GraphList, GraphSite, PagedResult, Error (+10 more)
+Nodes (17): AccessToken, actionable_block_flags(), GraphList, GraphSite, PagedResult, DateTime, Default, Into (+9 more)
 
-### Community 97 - "useAuth"
-Cohesion: 0.20
-Nodes (14): App(), useAuth(), RequireAuth(), fetchConnections(), fetchLive(), fetchMaintenance(), fetchReady(), fetchVersion() (+6 more)
+### Community 97 - "Settings.tsx"
+Cohesion: 0.36
+Nodes (8): fetchLive(), fetchMaintenance(), fetchReady(), fetchVersion(), updateMaintenance(), Home(), errorMessage(), Settings()
 
-### Community 98 - ".new"
-Cohesion: 0.28
-Nodes (9): delta_sync_collects_pages_and_replays_without_duplicates(), GraphClient<P>, pagination_collects_all_items_without_duplicates(), rejects_graph_url_host_mismatch(), rejects_graph_url_userinfo_and_http(), Result, Self, T (+1 more)
+### Community 98 - "AuthError"
+Cohesion: 0.23
+Nodes (13): columns_pagination_collects_all_columns(), delta_sync_collects_pages_and_replays_without_duplicates(), GraphClient<P>, pagination_collects_all_items_without_duplicates(), rejects_graph_url_host_mismatch(), rejects_graph_url_userinfo_and_http(), Result, Self (+5 more)
 
 ### Community 99 - "phase9_scheduler_queue_integration.rs"
 Cohesion: 0.20
-Nodes (32): body_bytes(), body_json(), body_json_status(), column(), connection_job_ids(), fixture_dynamic_interval_and_overlap_scheduling(), fixture_expired_lease_recovers_and_retry_backoff(), fixture_maintenance_stops_dispatch_and_manual_sync() (+24 more)
+Nodes (34): body_bytes(), body_json(), body_json_status(), column(), connection_job_ids(), fixture_dynamic_interval_and_overlap_scheduling(), fixture_expired_lease_recovers_and_retry_backoff(), fixture_expired_worker_run_is_recovered_and_exhausted_job_fails() (+26 more)
 
 ### Community 100 - "Any"
-Cohesion: 0.34
-Nodes (14): Any, acquire_token_ropc(), classify_auth_error(), classify_graph_error(), collect_columns(), collect_items(), collect_lists(), fingerprint() (+6 more)
+Cohesion: 0.32
+Nodes (15): Any, acquire_token_ropc(), classify_auth_error(), classify_graph_error(), collect_columns(), collect_items(), collect_lists(), fingerprint() (+7 more)
 
-### Community 101 - "append_with_actor_type"
-Cohesion: 0.56
-Nodes (9): append(), append_system(), append_with_actor_type(), Error, Option, PgConnection, Result, Uuid (+1 more)
+### Community 101 - "phase3_auth_integration.rs"
+Cohesion: 0.30
+Nodes (15): body_json(), login(), request(), Option, PgPool, Response, Router, String (+7 more)
 
 ### Community 105 - "phase12_backup_restore_integration.rs"
 Cohesion: 0.19
-Nodes (11): arc, body_json(), request(), Option, Response, Router, Value, body (+3 more)
+Nodes (12): arc, backup_checksum_and_restore_to_separate_database_with_same_key(), body_json(), request(), Option, Response, Router, Value (+4 more)
 
-### Community 106 - "PreferencesProvider.tsx"
-Cohesion: 0.27
-Nodes (12): loadPreferences(), PreferencesContext, PreferencesContextValue, PreferencesProvider(), StoredPreferences, dictionaries, en, id (+4 more)
+### Community 106 - "i18n.ts"
+Cohesion: 0.23
+Nodes (11): loadPreferences(), PreferencesContextValue, PreferencesProvider(), StoredPreferences, dictionaries, en, id, Language (+3 more)
 
-### Community 108 - "AuthProvider.tsx"
-Cohesion: 0.38
-Nodes (9): AuthContext, AuthContextValue, AuthProvider(), LoginVariables, fetchMe(), loginRequest(), logoutRequest(), MeResponse (+1 more)
+### Community 108 - "App.tsx"
+Cohesion: 0.11
+Nodes (21): App(), AuthContext, AuthContextValue, AuthProvider(), LoginVariables, ApiError, ConnectionDataColumn, ConnectionDataFilter (+13 more)
 
 ### Community 109 - "RetentionSettings.tsx"
-Cohesion: 0.25
-Nodes (7): defaults, RetentionSettings(), fetchRetention(), HousekeepingReport, RetentionSettings, runHousekeeping(), updateRetention()
+Cohesion: 0.28
+Nodes (8): defaults, errorMessage(), RetentionSettings(), fetchRetention(), HousekeepingReport, RetentionSettings, runHousekeeping(), updateRetention()
 
 ### Community 111 - "data/mod.rs"
 Cohesion: 0.16
@@ -374,49 +369,41 @@ Nodes (32): build_where(), builds_parameterized_search_and_filters(), cast_for()
 Cohesion: 0.19
 Nodes (24): AtomicBool, body_bytes(), body_json(), create_connection_and_saved_preview_keep_password_encrypted_and_use_env_defaults(), fixture_test_connection_preview_and_pagination_prove_auth_list_and_no_duplicates(), login(), mfa_and_conditional_access_errors_are_reported_as_blocked(), MockFixture (+16 more)
 
-### Community 114 - "health/mod.rs"
-Cohesion: 0.18
-Nodes (18): api_not_found(), live_endpoint_returns_ok(), ready(), routes(), routes_with_graph_base(), Arc, AuthState, IntoResponse (+10 more)
+### Community 114 - "phase4_security_integration.rs"
+Cohesion: 0.27
+Nodes (11): cors_allows_only_configured_origin(), credentials_are_encrypted_at_rest_and_decryptable(), preflight(), Arc, PgPool, Response, Router, setup() (+3 more)
 
 ### Community 115 - "release/mod.rs"
 Cohesion: 0.19
 Nodes (11): current_version(), is_newer(), parse_version(), routes(), Json, Option, Router, String (+3 more)
 
-### Community 116 - "phase4_security_integration.rs"
-Cohesion: 0.20
-Nodes (12): cors_allows_only_configured_origin(), credentials_are_encrypted_at_rest_and_decryptable(), preflight(), Arc, PgPool, Response, Router, setup() (+4 more)
+### Community 116 - "NotificationChannels.tsx"
+Cohesion: 0.25
+Nodes (10): errorMessage(), NotificationChannels(), summaryText(), createNotificationChannel(), deleteNotificationChannel(), fetchNotificationChannels(), fetchNotificationEvents(), NotificationChannel (+2 more)
 
 ### Community 117 - "housekeeping/mod.rs"
 Cohesion: 0.14
 Nodes (28): error(), get_retention(), HousekeepingReport, internal(), load_retention(), retention_defaults_and_bounds_are_safe(), RetentionSettings, routes() (+20 more)
 
-### Community 118 - "ConnectionData.tsx"
-Cohesion: 0.22
-Nodes (8): ApiError, ConnectionDataColumn, ConnectionDataFilter, ConnectionDataParams, fetchConnectionData(), ConnectionData(), FilterRow, operatorsFor()
-
-### Community 119 - "BackupSettings.tsx"
-Cohesion: 0.38
-Nodes (5): BackupSettings(), formatSize(), BackupSummary, createBackup(), fetchBackups()
-
 ## Knowledge Gaps
 - **113 isolated node(s):** `name`, `private`, `version`, `type`, `dev` (+108 more)
   These have ≤1 connection - possible missing edges or undocumented components.
-- **59 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **61 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `AppState` connect `AppState` to `EncryptionKey`, `phase9_scheduler_queue_integration.rs`, `backup/mod.rs`, `connections/mod.rs`, `notifications/mod.rs`, `manager.rs`, `data/mod.rs`, `release/mod.rs`, `housekeeping/mod.rs`, `queue.rs`, `scheduler.rs`?**
-  _High betweenness centrality (0.146) - this node is a cross-community bridge._
-- **Why does `EncryptionKey` connect `EncryptionKey` to `AppState`, `security/mod.rs`, `notifications/mod.rs`, `health/mod.rs`, `phase11_notifications_housekeeping_integration.rs`, `queue.rs`, `phase4_security_integration.rs`?**
+  _High betweenness centrality (0.136) - this node is a cross-community bridge._
+- **Why does `Config` connect `config/mod.rs` to `queue.rs`, `security/mod.rs`?**
+  _High betweenness centrality (0.043) - this node is a cross-community bridge._
+- **Why does `EncryptionKey` connect `EncryptionKey` to `AppState`, `security/mod.rs`, `notifications/mod.rs`, `phase4_security_integration.rs`, `phase11_notifications_housekeeping_integration.rs`, `queue.rs`?**
   _High betweenness centrality (0.042) - this node is a cross-community bridge._
-- **Why does `AuthUser` connect `AppState` to `connections/mod.rs`, `backup/mod.rs`, `notifications/mod.rs`, `manager.rs`, `data/mod.rs`, `housekeeping/mod.rs`, `scheduler.rs`?**
-  _High betweenness centrality (0.033) - this node is a cross-community bridge._
-- **Are the 39 inferred relationships involving `require_permission()` (e.g. with `get_role_permissions()` and `get_user_roles()`) actually correct?**
-  _`require_permission()` has 39 INFERRED edges - model-reasoned connections that need verification._
+- **Are the 38 inferred relationships involving `require_permission()` (e.g. with `get_role_permissions()` and `get_user_roles()`) actually correct?**
+  _`require_permission()` has 38 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `name`, `private`, `version` to the rest of the system?**
   _113 weakly-connected nodes found - possible documentation gaps or missing edges._
-- **Should `test_graph_spike.py` be split into smaller, more focused modules?**
-  _Cohesion score 0.14285714285714285 - nodes in this community are weakly interconnected._
 - **Should `EncryptionKey` be split into smaller, more focused modules?**
-  _Cohesion score 0.10285714285714286 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.06905370843989769 - nodes in this community are weakly interconnected._
+- **Should `AppState` be split into smaller, more focused modules?**
+  _Cohesion score 0.05077492482072635 - nodes in this community are weakly interconnected._

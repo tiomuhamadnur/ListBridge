@@ -39,7 +39,7 @@ export function Users() {
   const rolesQuery = useQuery({
     queryKey: ["admin", "roles"],
     queryFn: fetchRoles,
-    enabled: canManageRoles,
+    enabled: canManageUsers || canManageRoles,
   });
   const allPermissionsQuery = useQuery({
     queryKey: ["admin", "permissions"],
@@ -54,6 +54,7 @@ export function Users() {
   const [newPassword, setNewPassword] = useState("");
   const [selectedRoleId, setSelectedRoleId] = useState("");
   const [selectedPermissions, setSelectedPermissions] = useState<string[]>([]);
+  const [permissionsRoleId, setPermissionsRoleId] = useState("");
   const [newRoleName, setNewRoleName] = useState("");
   const [newRoleDescription, setNewRoleDescription] = useState("");
   const [busy, setBusy] = useState(false);
@@ -71,13 +72,19 @@ export function Users() {
     enabled: Boolean(selectedRoleId) && canManageRoles,
   });
 
+  const rolePermissionsReady =
+    Boolean(selectedRoleId) &&
+    canManageRoles &&
+    rolePermissionsQuery.isSuccess &&
+    permissionsRoleId === selectedRoleId;
   useEffect(() => {
     setAssignedRoleIds(userRolesQuery.data?.role_ids ?? []);
   }, [userRolesQuery.data]);
 
   useEffect(() => {
     setSelectedPermissions(rolePermissionsQuery.data?.permissions ?? []);
-  }, [rolePermissionsQuery.data]);
+    setPermissionsRoleId(rolePermissionsQuery.data ? selectedRoleId : "");
+  }, [rolePermissionsQuery.data, selectedRoleId]);
 
   async function run(action: () => Promise<void>, successMessage?: string) {
     setBusy(true);
@@ -406,44 +413,58 @@ export function Users() {
 
             {selectedRoleId ? (
               <div className="mt-5">
-                <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                  {allPermissions.map((permission) => (
-                    <label
-                      key={permission.code}
-                      className="flex items-start gap-2 text-sm"
-                    >
-                      <input
-                        type="checkbox"
-                        disabled={busy || Boolean(selectedRole?.is_system)}
-                        checked={selectedPermissions.includes(permission.code)}
-                        onChange={(event) =>
-                          setSelectedPermissions((current) =>
-                            event.target.checked
-                              ? [...current, permission.code]
-                              : current.filter(
-                                  (code) => code !== permission.code,
-                                ),
-                          )
-                        }
-                        className="mt-1 accent-[var(--lb-accent)]"
-                      />
-                      <span>
-                        <span className="font-mono text-xs">
-                          {permission.code}
-                        </span>
-                        {permission.description ? (
-                          <span className="block text-xs lb-muted">
-                            {permission.description}
+                {rolePermissionsQuery.isPending ? (
+                  <p className="text-sm lb-muted">{t("loading")}</p>
+                ) : rolePermissionsQuery.isError ? (
+                  <p className="lb-alert-error">
+                    {t("error")}: {errorMessage(rolePermissionsQuery.error)}
+                  </p>
+                ) : (
+                  <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+                    {allPermissions.map((permission) => (
+                      <label
+                        key={permission.code}
+                        className="flex items-start gap-2 text-sm"
+                      >
+                        <input
+                          type="checkbox"
+                          disabled={
+                            busy ||
+                            !rolePermissionsReady ||
+                            Boolean(selectedRole?.is_system)
+                          }
+                          checked={selectedPermissions.includes(
+                            permission.code,
+                          )}
+                          onChange={(event) =>
+                            setSelectedPermissions((current) =>
+                              event.target.checked
+                                ? [...current, permission.code]
+                                : current.filter(
+                                    (code) => code !== permission.code,
+                                  ),
+                            )
+                          }
+                          className="mt-1 accent-[var(--lb-accent)]"
+                        />
+                        <span>
+                          <span className="font-mono text-xs">
+                            {permission.code}
                           </span>
-                        ) : null}
-                      </span>
-                    </label>
-                  ))}
-                </div>
+                          {permission.description ? (
+                            <span className="block text-xs lb-muted">
+                              {permission.description}
+                            </span>
+                          ) : null}
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                )}
                 {!selectedRole?.is_system ? (
                   <button
                     type="button"
-                    disabled={busy}
+                    disabled={busy || !rolePermissionsReady}
                     onClick={() =>
                       void run(async () => {
                         await updateRolePermissions(

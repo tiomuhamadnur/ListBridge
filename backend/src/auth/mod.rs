@@ -23,6 +23,7 @@ const SESSION_COOKIE: &str = "lb_session";
 const CSRF_HEADER: &str = "x-csrf-token";
 const LOGIN_WINDOW_MINUTES: i64 = 15;
 const MAX_LOGIN_FAILURES: i64 = 10;
+const MAX_LOGIN_FAILURES_PER_IP: i64 = 50;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -204,6 +205,30 @@ pub fn require_csrf(headers: &HeaderMap, user: &AuthUser) -> Result<(), Response
     }
 }
 
+fn extract_client_ip(headers: &HeaderMap) -> Option<String> {
+    if let Some(ip) = headers
+        .get("x-real-ip")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.trim().parse::<std::net::IpAddr>().ok())
+    {
+        return Some(ip.to_string());
+    }
+    headers
+        .get("x-forwarded-for")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(',').next_back())
+        .and_then(|value| value.trim().parse::<std::net::IpAddr>().ok())
+        .map(|ip| ip.to_string())
+}
+
+fn rate_limited_response() -> Response {
+    (
+        StatusCode::TOO_MANY_REQUESTS,
+        Json(serde_json::json!({"error":"rate_limited"})),
+    )
+        .into_response()
+}
+
 async fn login(
     State(state): State<AuthState>,
     headers: HeaderMap,
@@ -217,12 +242,9 @@ async fn login(
         )
             .into_response();
     }
-    let ip = headers
-        .get("x-forwarded-for")
-        .and_then(|v| v.to_str().ok())
-        .map(|s| s.split(',').next().unwrap_or(s).trim().to_string());
-    let mut conn = match state.pool.acquire().await {
-        Ok(c) => c,
+    let ip = extract_client_ip(&headers);
+    let mut tx = match state.pool.begin().await {
+        Ok(tx) => tx,
         Err(_) => {
             return (
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -231,26 +253,42 @@ async fn login(
                 .into_response();
         }
     };
-    let failures = login_attempts::recent_failures(&mut conn, &email, LOGIN_WINDOW_MINUTES)
+    if sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1)::bigint)")
+        .bind(&email)
+        .execute(&mut *tx)
+        .await
+        .is_err()
+    {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({"error":"internal"})),
+        )
+            .into_response();
+    }
+    let failures = login_attempts::recent_failures(&mut tx, &email, LOGIN_WINDOW_MINUTES)
         .await
         .unwrap_or(0);
-    if failures >= MAX_LOGIN_FAILURES {
+    let ip_failures = if let Some(ip) = ip.as_deref() {
+        login_attempts::recent_failures_by_ip(&mut tx, ip, LOGIN_WINDOW_MINUTES)
+            .await
+            .unwrap_or(0)
+    } else {
+        0
+    };
+    if failures >= MAX_LOGIN_FAILURES || ip_failures >= MAX_LOGIN_FAILURES_PER_IP {
         let _ = audit::append(
-            &mut conn,
+            &mut tx,
             None,
             "auth.login_rate_limited",
             Some("user_email"),
             Some(&email),
-            None,
+            Some(&serde_json::json!({"email_failures": failures, "ip_failures": ip_failures})),
         )
         .await;
-        return (
-            StatusCode::TOO_MANY_REQUESTS,
-            Json(serde_json::json!({"error":"rate_limited"})),
-        )
-            .into_response();
+        let _ = tx.commit().await;
+        return rate_limited_response();
     }
-    let user = match users::find_auth_by_email(&mut conn, &email).await {
+    let user = match users::find_auth_by_email(&mut tx, &email).await {
         Ok(u) => u,
         Err(_) => {
             return (
@@ -267,10 +305,10 @@ async fn login(
         ),
         _ => false,
     };
-    let _ = login_attempts::record(&mut conn, &email, ip.as_deref(), ok).await;
+    let _ = login_attempts::record(&mut tx, &email, ip.as_deref(), ok).await;
     if !ok {
         let _ = audit::append(
-            &mut conn,
+            &mut tx,
             user.as_ref().map(|u| u.id),
             "auth.login_failed",
             Some("user_email"),
@@ -278,6 +316,7 @@ async fn login(
             None,
         )
         .await;
+        let _ = tx.commit().await;
         return (
             StatusCode::UNAUTHORIZED,
             Json(serde_json::json!({"error":"invalid_credentials"})),
@@ -288,7 +327,7 @@ async fn login(
     let token = random_token();
     let csrf = random_token();
     let session = match sessions::create_session(
-        &mut conn,
+        &mut tx,
         user.id,
         &token,
         &csrf,
@@ -308,7 +347,7 @@ async fn login(
         }
     };
     let _ = audit::append(
-        &mut conn,
+        &mut tx,
         Some(user.id),
         "auth.login_succeeded",
         Some("session"),
@@ -316,6 +355,13 @@ async fn login(
         None,
     )
     .await;
+    if tx.commit().await.is_err() {
+        return (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            Json(serde_json::json!({"error":"internal"})),
+        )
+            .into_response();
+    }
     let mut resp = Json(serde_json::json!({"ok":true})).into_response();
     if let Ok(v) = HeaderValue::from_str(&session_cookie(
         &token,

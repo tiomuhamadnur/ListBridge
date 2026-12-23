@@ -4,6 +4,7 @@ use std::sync::Arc;
 use listbridge::bootstrap;
 use listbridge::config::Config;
 use listbridge::db;
+use listbridge::repositories::rbac;
 use listbridge::security;
 use listbridge::{health, telemetry};
 use sqlx::Acquire;
@@ -26,9 +27,16 @@ async fn main() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+async fn migrate_and_seed(pool: &sqlx::PgPool) -> Result<(), Box<dyn Error>> {
+    db::migrate(pool).await?;
+    let mut conn = pool.acquire().await?;
+    rbac::ensure_system_rbac(&mut conn).await?;
+    Ok(())
+}
+
 async fn run_web(config: &Config) -> Result<(), Box<dyn Error>> {
     let pool = db::connect(&config.database_url).await?;
-    db::migrate(&pool).await?;
+    migrate_and_seed(&pool).await?;
     let encryption_key = Arc::new(security::load_encryption_key(config)?);
 
     let app = health::routes(
@@ -53,7 +61,7 @@ async fn run_web(config: &Config) -> Result<(), Box<dyn Error>> {
 
 async fn run_worker(config: &Config) -> Result<(), Box<dyn Error>> {
     let pool = db::connect(&config.database_url).await?;
-    db::migrate(&pool).await?;
+    migrate_and_seed(&pool).await?;
     let encryption_key = Arc::new(security::load_encryption_key(config)?);
     let state = listbridge::sync::queue::worker_state(pool.clone(), config, encryption_key);
     let worker_id = format!("worker-{}", uuid::Uuid::new_v4());
@@ -64,7 +72,7 @@ async fn run_worker(config: &Config) -> Result<(), Box<dyn Error>> {
 
 async fn run_migrate(config: &Config) -> Result<(), Box<dyn Error>> {
     let pool = db::connect(&config.database_url).await?;
-    db::migrate(&pool).await?;
+    migrate_and_seed(&pool).await?;
     tracing::info!("migrations applied");
     Ok(())
 }

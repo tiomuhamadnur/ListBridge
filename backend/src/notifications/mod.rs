@@ -172,6 +172,81 @@ fn valid_email(value: &str) -> bool {
         && value.split('@').all(|part| !part.is_empty())
 }
 
+fn private_hosts_allowed() -> bool {
+    matches!(
+        std::env::var("LISTBRIDGE_NOTIFICATION_ALLOW_PRIVATE_HOSTS")
+            .ok()
+            .as_deref(),
+        Some("1" | "true" | "TRUE" | "yes" | "YES")
+    )
+}
+
+fn parse_host_ip(host: &str) -> Option<std::net::IpAddr> {
+    host.trim_matches(['[', ']']).parse().ok()
+}
+
+fn is_blocked_ip(ip: std::net::IpAddr, allow_loopback: bool) -> bool {
+    let allow_private = private_hosts_allowed();
+    match ip {
+        std::net::IpAddr::V4(v4) => {
+            let octets = v4.octets();
+            let cgnat = octets[0] == 100 && (octets[1] & 0xc0) == 64;
+            (v4.is_loopback() && !(allow_loopback || allow_private))
+                || v4.is_link_local()
+                || v4.is_unspecified()
+                || v4.is_multicast()
+                || v4.is_broadcast()
+                || (!allow_private && (v4.is_private() || cgnat))
+        }
+        std::net::IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return is_blocked_ip(std::net::IpAddr::V4(v4), allow_loopback);
+            }
+            let segments = v6.segments();
+            let unique_local = (segments[0] & 0xfe00) == 0xfc00;
+            let link_local = (segments[0] & 0xffc0) == 0xfe80;
+            (v6.is_loopback() && !(allow_loopback || allow_private))
+                || v6.is_unspecified()
+                || v6.is_multicast()
+                || link_local
+                || (!allow_private && unique_local)
+        }
+    }
+}
+
+fn is_loopback_host(host: &str) -> bool {
+    host.eq_ignore_ascii_case("localhost") || parse_host_ip(host).is_some_and(|ip| ip.is_loopback())
+}
+
+async fn validate_host_resolution(
+    host: &str,
+    port: u16,
+    allow_loopback: bool,
+    code: &'static str,
+) -> Result<(), String> {
+    if let Some(ip) = parse_host_ip(host) {
+        return if is_blocked_ip(ip, allow_loopback) {
+            Err(code.to_string())
+        } else {
+            Ok(())
+        };
+    }
+    let addresses: Vec<_> = tokio::net::lookup_host((host, port))
+        .await
+        .map_err(|_| code.to_string())?
+        .collect();
+    if addresses.is_empty() {
+        return Err(code.to_string());
+    }
+    if addresses
+        .iter()
+        .any(|address| is_blocked_ip(address.ip(), allow_loopback))
+    {
+        return Err(code.to_string());
+    }
+    Ok(())
+}
+
 fn validate_channel_config(channel_type: &str, config: &Value) -> Result<(), String> {
     match channel_type {
         "webhook" => {
@@ -189,17 +264,35 @@ fn validate_channel_config(channel_type: &str, config: &Value) -> Result<(), Str
                 return Err("webhook_url_must_not_have_fragment".to_string());
             }
             let host = url.host_str().unwrap_or_default();
-            let loopback = matches!(host, "localhost" | "127.0.0.1" | "::1");
-            if url.scheme() == "http" && !loopback {
+            let loopback_host = is_loopback_host(host);
+            if url.scheme() == "http" && !loopback_host {
                 return Err("webhook_http_requires_localhost".to_string());
+            }
+            let allow_loopback = url.scheme() == "http" && loopback_host;
+            if let Some(ip) = parse_host_ip(host)
+                && is_blocked_ip(ip, allow_loopback)
+            {
+                return Err("webhook_host_not_allowed".to_string());
             }
             Ok(())
         }
         "email" => {
             let parsed: EmailConfig = serde_json::from_value(config.clone())
                 .map_err(|_| "invalid_email_config".to_string())?;
-            if parsed.smtp_host.trim().is_empty() || parsed.smtp_port == 0 {
+            let host = parsed.smtp_host.trim();
+            if host.is_empty()
+                || parsed.smtp_port == 0
+                || host
+                    .chars()
+                    .any(|character| character.is_whitespace() || character.is_control())
+                || host.contains('/')
+            {
                 return Err("invalid_smtp_host".to_string());
+            }
+            if let Some(ip) = parse_host_ip(host)
+                && is_blocked_ip(ip, false)
+            {
+                return Err("smtp_host_not_allowed".to_string());
             }
             if !matches!(parsed.tls.as_str(), "starttls" | "none") {
                 return Err("invalid_smtp_tls".to_string());
@@ -790,6 +883,21 @@ async fn send_webhook(config: &Value, event: &DueEvent) -> Result<(), String> {
     if !matches!(url.scheme(), "http" | "https") {
         return Err("webhook_url_invalid".to_string());
     }
+    let host = url.host_str().ok_or("webhook_url_invalid")?;
+    let loopback_host = is_loopback_host(host);
+    if url.scheme() == "http" && !loopback_host {
+        return Err("webhook_http_requires_localhost".to_string());
+    }
+    let port = url
+        .port_or_known_default()
+        .unwrap_or(if url.scheme() == "http" { 80 } else { 443 });
+    validate_host_resolution(
+        host,
+        port,
+        url.scheme() == "http" && loopback_host,
+        "webhook_host_not_allowed",
+    )
+    .await?;
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(10))
         .redirect(reqwest::redirect::Policy::none())
@@ -816,6 +924,13 @@ async fn send_webhook(config: &Value, event: &DueEvent) -> Result<(), String> {
 async fn send_email(config: &Value, channel_name: &str, event: &DueEvent) -> Result<(), String> {
     let parsed: EmailConfig =
         serde_json::from_value(config.clone()).map_err(|_| "email_config_invalid")?;
+    validate_host_resolution(
+        parsed.smtp_host.trim(),
+        parsed.smtp_port,
+        false,
+        "smtp_host_not_allowed",
+    )
+    .await?;
     let subject = format!("[ListBridge] {} ({})", event.event_type, channel_name);
     let body = serde_json::to_string_pretty(&json!({
         "event_type": event.event_type,
@@ -868,6 +983,16 @@ async fn record_outcome(
             .bind(event.id)
             .execute(pool)
             .await?;
+            if event.event_type == "channel.test"
+                && let Some(channel_id) = event.channel_id
+            {
+                sqlx::query(
+                    "UPDATE notification_channels SET last_test_status = 'sent' WHERE id = $1",
+                )
+                .bind(channel_id)
+                .execute(pool)
+                .await?;
+            }
         }
         Err(message) => {
             let message: String = message.chars().take(MAX_ERROR_CHARS).collect();
@@ -876,9 +1001,19 @@ async fn record_outcome(
                     "UPDATE notification_events SET status = 'failed', last_error = $2, updated_at = now() WHERE id = $1",
                 )
                 .bind(event.id)
-                .bind(message)
+                .bind(&message)
                 .execute(pool)
                 .await?;
+                if event.event_type == "channel.test"
+                    && let Some(channel_id) = event.channel_id
+                {
+                    sqlx::query(
+                        "UPDATE notification_channels SET last_test_status = 'failed' WHERE id = $1",
+                    )
+                    .bind(channel_id)
+                    .execute(pool)
+                    .await?;
+                }
             } else {
                 let delay = retry_delay_seconds(event.attempts);
                 sqlx::query(
@@ -953,6 +1088,14 @@ mod tests {
             )
             .is_err()
         );
+        assert_eq!(
+            validate_channel_config(
+                "webhook",
+                &json!({"url": "https://169.254.169.254/latest/meta-data"})
+            )
+            .expect_err("link-local metadata must be rejected"),
+            "webhook_host_not_allowed"
+        );
     }
 
     #[test]
@@ -998,6 +1141,20 @@ mod tests {
             )
             .expect_err("credentials require TLS"),
             "smtp_auth_requires_tls"
+        );
+        assert_eq!(
+            validate_channel_config(
+                "email",
+                &json!({
+                    "smtp_host": "169.254.169.254",
+                    "smtp_port": 25,
+                    "tls": "none",
+                    "from": "listbridge@example.test",
+                    "to": ["ops@example.test"],
+                })
+            )
+            .expect_err("metadata SMTP host must be rejected"),
+            "smtp_host_not_allowed"
         );
     }
 

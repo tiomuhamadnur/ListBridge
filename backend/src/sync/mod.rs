@@ -333,6 +333,13 @@ async fn start_reconciliation(
     }
 }
 
+async fn connection_exists(pool: &sqlx::PgPool, id: Uuid) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM sharepoint_connections WHERE id = $1)")
+        .bind(id)
+        .fetch_one(pool)
+        .await
+}
+
 async fn get_sync_state(
     State(state): State<AppState>,
     user: AuthUser,
@@ -354,11 +361,21 @@ async fn get_sync_state(
     let state_row = match sync_repo::get_state(&mut conn, id).await {
         Ok(Some(row)) => row,
         Ok(None) => {
-            return response(
-                StatusCode::NOT_FOUND,
-                "sync_state_not_found",
-                "sync state not found",
-            );
+            return match connection_exists(&state.pool, id).await {
+                Ok(true) => {
+                    (StatusCode::OK, Json(Option::<SyncStateResponse>::None)).into_response()
+                }
+                Ok(false) => response(
+                    StatusCode::NOT_FOUND,
+                    "connection_not_found",
+                    "connection not found",
+                ),
+                Err(_) => response(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "sync_state_query_failed",
+                    "failed to load sync state",
+                ),
+            };
         }
         Err(_) => {
             return response(

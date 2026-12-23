@@ -19,24 +19,32 @@ export function parseSharePointListUrl(
   if (url.protocol !== "https:") {
     return null;
   }
-  const segments = url.pathname
-    .split("/")
-    .filter(Boolean)
-    .map((segment) => decodeURIComponent(segment));
+  let segments: { raw: string; decoded: string }[];
+  try {
+    segments = url.pathname
+      .split("/")
+      .filter(Boolean)
+      .map((raw) => ({ raw, decoded: decodeURIComponent(raw) }));
+  } catch {
+    return null;
+  }
   const rootIndex = segments.findIndex((segment) =>
-    ["sites", "teams", "personal"].includes(segment.toLowerCase()),
+    ["sites", "teams", "personal"].includes(segment.decoded.toLowerCase()),
   );
   if (rootIndex === -1 || segments.length <= rootIndex + 1) {
     return null;
   }
-  const siteUrl = `${url.origin}/${segments.slice(0, rootIndex + 2).join("/")}`;
+  const siteUrl = `${url.origin}/${segments
+    .slice(0, rootIndex + 2)
+    .map((segment) => segment.raw)
+    .join("/")}`;
   const listsIndex = segments.findIndex(
     (segment, index) =>
-      index > rootIndex + 1 && segment.toLowerCase() === "lists",
+      index > rootIndex + 1 && segment.decoded.toLowerCase() === "lists",
   );
   const listName =
     listsIndex !== -1 && segments[listsIndex + 1]
-      ? segments[listsIndex + 1]
+      ? segments[listsIndex + 1].decoded
       : "";
   return { siteUrl, listName };
 }

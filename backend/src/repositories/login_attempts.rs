@@ -37,3 +37,23 @@ pub async fn recent_failures(
     .fetch_one(&mut *conn)
     .await
 }
+
+pub async fn recent_failures_by_ip(
+    conn: &mut sqlx::PgConnection,
+    ip_address: &str,
+    window_minutes: i64,
+) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar(
+        r#"
+        SELECT count(*)
+        FROM login_attempts
+        WHERE ip_address = $1
+          AND succeeded = false
+          AND attempted_at > now() - make_interval(mins => $2::int)
+        "#,
+    )
+    .bind(ip_address)
+    .bind(window_minutes as i32)
+    .fetch_one(&mut *conn)
+    .await
+}

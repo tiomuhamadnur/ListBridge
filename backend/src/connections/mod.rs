@@ -136,8 +136,16 @@ fn error(
     let mut body = json!({"error": code});
     if let Some(details) = details {
         body["details"] = details;
+        if let Some(message) = body["details"].get("message").and_then(|v| v.as_str()) {
+            body["message"] = json!(message);
+        }
     }
     (status, Json(body)).into_response()
+}
+
+fn is_unique_connection_name(err: &sqlx::Error) -> bool {
+    err.as_database_error()
+        .is_some_and(|error| error.is_unique_violation())
 }
 
 fn bad_request(code: &str) -> Response {
@@ -264,11 +272,25 @@ async fn create_connection(
             };
             match repo::create_with_credential(&mut tx, &new, &encrypted).await {
                 Ok(id) => id,
+                Err(err) if is_unique_connection_name(&err) => {
+                    return error(
+                        axum::http::StatusCode::CONFLICT,
+                        "connection_name_taken",
+                        Some(json!({"message": "connection name is already in use"})),
+                    );
+                }
                 Err(_) => return internal(),
             }
         }
         None => match repo::create(&mut tx, &new).await {
             Ok(id) => id,
+            Err(err) if is_unique_connection_name(&err) => {
+                return error(
+                    axum::http::StatusCode::CONFLICT,
+                    "connection_name_taken",
+                    Some(json!({"message": "connection name is already in use"})),
+                );
+            }
             Err(_) => return internal(),
         },
     };
@@ -381,10 +403,7 @@ async fn update_connection(
     };
 
     if let Err(db_error) = repo::update(&mut tx, id, name, stored_credential.as_ref()).await {
-        if db_error
-            .as_database_error()
-            .is_some_and(|error| error.is_unique_violation())
-        {
+        if is_unique_connection_name(&db_error) {
             return error(
                 axum::http::StatusCode::CONFLICT,
                 "connection_name_taken",

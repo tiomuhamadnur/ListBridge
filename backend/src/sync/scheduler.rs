@@ -197,6 +197,14 @@ pub async fn update_schedule(
     }
 
     let mut tx = pool.begin().await?;
+    let connection_exists: bool =
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM sharepoint_connections WHERE id = $1)")
+            .bind(connection_id)
+            .fetch_one(&mut *tx)
+            .await?;
+    if !connection_exists {
+        return Ok(None);
+    }
     let exists: Option<Uuid> =
         sqlx::query_scalar("SELECT id FROM sync_schedules WHERE connection_id = $1")
             .bind(connection_id)
@@ -387,11 +395,23 @@ async fn get_schedule_handler(
     }
     match get_schedule(&state.pool, id).await {
         Ok(Some(record)) => axum::Json(record).into_response(),
-        Ok(None) => response(
-            axum::http::StatusCode::NOT_FOUND,
-            "sync_schedule_not_found",
-            "sync schedule not found",
-        ),
+        Ok(None) => match super::connection_exists(&state.pool, id).await {
+            Ok(true) => (
+                axum::http::StatusCode::OK,
+                axum::Json(None::<ScheduleRecord>),
+            )
+                .into_response(),
+            Ok(false) => response(
+                axum::http::StatusCode::NOT_FOUND,
+                "connection_not_found",
+                "connection not found",
+            ),
+            Err(_) => response(
+                axum::http::StatusCode::INTERNAL_SERVER_ERROR,
+                "sync_schedule_query_failed",
+                "failed to load sync schedule",
+            ),
+        },
         Err(_) => response(
             axum::http::StatusCode::INTERNAL_SERVER_ERROR,
             "sync_schedule_query_failed",
@@ -417,8 +437,8 @@ async fn update_schedule_handler(
         Ok(Some(record)) => axum::Json(record).into_response(),
         Ok(None) => response(
             axum::http::StatusCode::NOT_FOUND,
-            "sync_schedule_not_found",
-            "sync schedule not found",
+            "connection_not_found",
+            "connection not found",
         ),
         Err(err) => err.into_response(),
     }

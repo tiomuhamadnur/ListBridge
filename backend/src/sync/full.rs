@@ -343,12 +343,8 @@ pub(super) fn convert_field(
         }
         "DATE" => {
             let text = value.as_str().ok_or_else(invalid)?;
-            let date = if text.len() >= 10 {
-                NaiveDate::parse_from_str(&text[..10], "%Y-%m-%d")
-            } else {
-                return Err(invalid());
-            }
-            .map_err(|_| invalid())?;
+            let date_text = text.get(..10).ok_or_else(invalid)?;
+            let date = NaiveDate::parse_from_str(date_text, "%Y-%m-%d").map_err(|_| invalid())?;
             BoundValue::TypedText(date.to_string(), "::date")
         }
         "TIME" => {
@@ -707,6 +703,63 @@ impl RunFinish {
     }
 }
 
+pub(super) async fn mark_run_abandoned(
+    pool: &PgPool,
+    run_id: Uuid,
+    code: &'static str,
+    message: &str,
+) {
+    let updated = sqlx::query(
+        r#"
+        UPDATE sync_runs
+        SET status = 'failed',
+            error_code = $2,
+            finished_at = now(),
+            heartbeat_at = now()
+        WHERE id = $1 AND status = 'running'
+        "#,
+    )
+    .bind(run_id)
+    .bind(code)
+    .execute(pool)
+    .await
+    .map(|result| result.rows_affected())
+    .unwrap_or(0);
+    if updated > 0 {
+        let _ = sqlx::query(
+            "INSERT INTO sync_run_errors (run_id, error_code, message, details) VALUES ($1, $2, $3, '{\"stage\":\"abandoned\"}'::jsonb)",
+        )
+        .bind(run_id)
+        .bind(code)
+        .bind(message)
+        .execute(pool)
+        .await;
+    }
+}
+
+pub(super) async fn tombstone_missing(
+    pool: &PgPool,
+    mapping: &TargetMapping,
+    expected_ids: &BTreeSet<String>,
+) -> Result<usize, SyncError> {
+    let mut tx = pool.begin().await?;
+    let table = qualified_table_or_err(&mapping.schema, &mapping.table)?;
+    let is_deleted = quote_ident_or_err("is_deleted")?;
+    let synced_at = quote_ident_or_err("synced_at")?;
+    let id_col = quote_ident_or_err("sharepoint_item_id")?;
+    let sql = format!(
+        "UPDATE {table} SET {is_deleted} = true, {synced_at} = now() \
+         WHERE {is_deleted} = false AND NOT ({id_col} = ANY($1))"
+    );
+    let affected = sqlx::query(sqlx::AssertSqlSafe(sql))
+        .bind(expected_ids.iter().cloned().collect::<Vec<_>>())
+        .execute(&mut *tx)
+        .await?
+        .rows_affected();
+    tx.commit().await?;
+    Ok(affected as usize)
+}
+
 pub(super) async fn create_run(
     pool: &PgPool,
     connection_id: Uuid,
@@ -715,6 +768,18 @@ pub(super) async fn create_run(
     fallback_reason: Option<&'static str>,
     origin: RunOrigin,
 ) -> Result<Uuid, SyncError> {
+    sqlx::query(
+        r#"
+        UPDATE sync_runs
+        SET status = 'failed', error_code = 'abandoned', finished_at = now()
+        WHERE connection_id = $1
+          AND status = 'running'
+          AND heartbeat_at < now() - interval '6 hours'
+        "#,
+    )
+    .bind(connection_id)
+    .execute(pool)
+    .await?;
     match sqlx::query_scalar::<_, Uuid>(
         r#"
         INSERT INTO sync_runs (connection_id, job_id, status, trigger, schema_version, run_type, fallback_reason)
@@ -759,7 +824,8 @@ pub(super) async fn update_progress(
             pages_read = $8,
             batches_applied = $9,
             retry_count = $10,
-            throttling_count = $11
+            throttling_count = $11,
+            heartbeat_at = now()
         WHERE id = $1
         "#,
     )
@@ -1012,14 +1078,26 @@ pub(crate) async fn run_full_sync(
         origin,
     )
     .await?;
-    let mut conn = pool.acquire().await?;
+    let mut conn = match pool.acquire().await {
+        Ok(conn) => conn,
+        Err(err) => {
+            mark_run_abandoned(
+                pool,
+                run_id,
+                "sync_start_failed",
+                "failed to acquire database connection",
+            )
+            .await;
+            return Err(err.into());
+        }
+    };
     let started_details = json!({
         "run_id": run_id,
         "trigger": origin.trigger,
         "run_type": finish.run_type,
         "schema_version": mapping.version,
     });
-    if origin.actor_user_id.is_some() {
+    let audit_result = if origin.actor_user_id.is_some() {
         audit::append(
             &mut conn,
             origin.actor_user_id,
@@ -1028,7 +1106,7 @@ pub(crate) async fn run_full_sync(
             Some(&connection_id.to_string()),
             Some(&started_details),
         )
-        .await?;
+        .await
     } else {
         audit::append_system(
             &mut conn,
@@ -1037,12 +1115,23 @@ pub(crate) async fn run_full_sync(
             Some(&connection_id.to_string()),
             Some(&started_details),
         )
-        .await?;
+        .await
+    };
+    if let Err(err) = audit_result {
+        mark_run_abandoned(
+            pool,
+            run_id,
+            "sync_start_failed",
+            "failed to record sync start",
+        )
+        .await;
+        return Err(err.into());
     }
     drop(conn);
 
     let (page_size, batch_size) = options.bounded();
     let mut stats = FullSyncStats::default();
+    let mut expected_ids: BTreeSet<String> = BTreeSet::new();
     let mut next_link: Option<String> = None;
     let mut page_index = 0;
 
@@ -1082,6 +1171,11 @@ pub(crate) async fn run_full_sync(
         stats.pages_read += 1;
         stats.items_read += page.items.len();
         stats.items_skipped += page.items.iter().filter(|i| i.removed).count();
+        for item in &page.items {
+            if !item.removed {
+                expected_ids.insert(item.id.clone());
+            }
+        }
 
         for chunk in page.items.chunks(batch_size) {
             match apply_batch(pool, &mapping, chunk).await {
@@ -1089,8 +1183,25 @@ pub(crate) async fn run_full_sync(
                     stats.items_inserted += inserted;
                     stats.items_updated += updated;
                     stats.batches_applied += 1;
-                    let mut conn = pool.acquire().await?;
-                    update_progress(&mut conn, run_id, &stats).await?;
+                    let progress = async {
+                        let mut conn = pool.acquire().await?;
+                        update_progress(&mut conn, run_id, &stats).await
+                    }
+                    .await;
+                    if let Err(err) = progress {
+                        let _ = finish_run(
+                            pool,
+                            connection_id,
+                            run_id,
+                            origin,
+                            &stats,
+                            Some((err.code, &err.message)),
+                            &finish,
+                        )
+                        .await;
+                        mark_run_abandoned(pool, run_id, err.code, &err.message).await;
+                        return Err(err);
+                    }
                 }
                 Err(err) => {
                     finish_run(
@@ -1128,6 +1239,28 @@ pub(crate) async fn run_full_sync(
         }
     }
 
+    match tombstone_missing(pool, &mapping, &expected_ids).await {
+        Ok(deleted) => {
+            if deleted > 0 {
+                stats.items_deleted += deleted;
+                stats.batches_applied += 1;
+            }
+        }
+        Err(err) => {
+            let _ = finish_run(
+                pool,
+                connection_id,
+                run_id,
+                origin,
+                &stats,
+                Some((err.code, &err.message)),
+                &finish,
+            )
+            .await;
+            mark_run_abandoned(pool, run_id, err.code, &err.message).await;
+            return Err(err);
+        }
+    }
     finish_run(pool, connection_id, run_id, origin, &stats, None, &finish).await?;
     Ok(FullSyncResult {
         run_id,
@@ -1215,6 +1348,7 @@ mod tests {
         assert!(convert_field(Some(&json!("not a number")), "BIGINT", "Count").is_err());
         assert!(convert_field(Some(&json!({"a": 1})), "TIMESTAMPTZ", "Created").is_err());
         assert!(convert_field(Some(&json!("maybe")), "BOOLEAN", "Active").is_err());
+        assert!(convert_field(Some(&json!("éééééééééé")), "DATE", "Date").is_err());
         assert!(convert_field(None, "TEXT", "Title").unwrap().is_none());
     }
 

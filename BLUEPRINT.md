@@ -1168,9 +1168,9 @@ dan `backup.download`, audit event, serta pemberitahuan versi terbaru tanpa
 auto-update sudah diimplementasikan. Compose production menambahkan reverse
 proxy HTTPS, pemisahan network, secret files, container non-root/read-only,
 resource limits, healthcheck, dan log rotation. README memuat runbook restore.
-Verifikasi Docker: build dev, `cargo fmt`, Clippy, 82 unit test, 22
+Verifikasi Docker: build dev, `cargo fmt`, Clippy, 85 unit test, 24
 integration test ignored, test migration dari database kosong, seluruh
-frontend checks (17 unit test), rebuild Compose, dan smoke liveness/readiness/
+frontend checks (18 unit test), rebuild Compose, dan smoke liveness/readiness/
 login page lulus. Revisi UI/UX (mapping kolom lanjutan dengan include/hidden,
 urutan drag-and-drop, tipe PostgreSQL lengkap, preview contoh raw, edit koneksi
 dan kredensial, branding/tagline, toggle bahasa berbendera, dashboard metric
@@ -1179,7 +1179,21 @@ dev dan prod-localtest. Konversi `TIMESTAMPTZ` ke `TIMESTAMP` kini mengikuti
 nilai `TZ` dari `.env`/`.env.prod` (misalnya `TZ=Asia/Jakarta`): pool koneksi
 PostgreSQL menyetel session `TimeZone` dan penulisan kolom `TIMESTAMP` memakai
 `::timestamptz::timestamp`, sehingga nilai jam lokal konsisten; transisi tipe
-kebalikannya tetap ditolak. Integration backup membuat dump, memeriksa checksum,
+kebalikannya tetap ditolak. Housekeeping worker kini juga membersihkan
+`sync_jobs` selesai/gagal dan `schema_changes` sesuai retensi, menandai
+`sync_runs` running yang heartbeat-nya macet lebih dari 6 jam sebagai
+`failed`/`abandoned`, serta memakai migration
+`0013_sync_heartbeat_housekeeping_indexes.sql`. Audit menyeluruh menemukan dan
+memperbaiki beberapa bug tambahan: orphan running run, tombstone full sync,
+pagination metadata kolom Graph, seeding permission RBAC saat startup,
+pelanggaran nama koneksi duplikat, proteksi last-superadmin, heartbeat worker
+saat job panjang, batas retry job, panic UTF-8, serta bug frontend (status
+readiness dashboard, parser URL SharePoint, cache query saat logout/401,
+form settings/retention, editor permission role, stale state antar-route, dan
+race ganti koneksi schema). Sisa risiko operasional: file `.dump` di volume
+`backupdata` dan baris `backup_records` belum memiliki retensi/hapus otomatis,
+dan validasi kredensial/sertifikat deployment sebenarnya, browser E2E, serta
+review keamanan akhir masih terbuka. Integration backup membuat dump, memeriksa checksum,
 menguji izin download, mendeteksi file korup, lalu restore ke database
 terpisah dan mendekripsi credential dengan key yang sama. Stack Compose
 produksi diuji lokal pada project terisolasi dengan secret sementara dan

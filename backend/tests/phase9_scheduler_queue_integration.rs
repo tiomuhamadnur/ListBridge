@@ -586,6 +586,90 @@ async fn fixture_expired_lease_recovers_and_retry_backoff() {
 
 #[tokio::test]
 #[ignore = "requires DATABASE_URL pointing to a PostgreSQL database"]
+async fn fixture_expired_worker_run_is_recovered_and_exhausted_job_fails() {
+    let _guard = TEST_LOCK.lock().await;
+    let fixture = start_mock_graph().await;
+    let (app, pool, email) = setup_app(
+        format!("http://{}", fixture.addr),
+        fixture.graph_base.clone(),
+    )
+    .await;
+    reset_scheduler_state(&pool).await;
+    let (cookie, csrf) = login(&app, &email).await;
+    let table = unique_table();
+    let connection_id = prepare_connection(&app, &cookie, &csrf, &table).await;
+
+    let job_id: Uuid = sqlx::query_scalar(
+        r#"
+        INSERT INTO sync_jobs (connection_id, job_type, status, payload, run_after)
+        VALUES ($1, 'incremental', 'queued', '{"mode":"incremental"}', now())
+        RETURNING id
+        "#,
+    )
+    .bind(connection_id)
+    .fetch_one(&pool)
+    .await
+    .expect("enqueue job");
+    let first = queue::claim_next_job(&pool, "worker-A", 60, Utc::now())
+        .await
+        .expect("first claim")
+        .expect("job claimed");
+    assert_eq!(first.id, job_id);
+
+    let stale_run: Uuid = sqlx::query_scalar(
+        "INSERT INTO sync_runs (connection_id, job_id, status, run_type) VALUES ($1, $2, 'running', 'delta') RETURNING id",
+    )
+    .bind(connection_id)
+    .bind(job_id)
+    .fetch_one(&pool)
+    .await
+    .expect("insert stale running run");
+    sqlx::query("UPDATE sync_jobs SET locked_until = now() - interval '1 second' WHERE id = $1")
+        .bind(job_id)
+        .execute(&pool)
+        .await
+        .expect("expire lease");
+
+    let recovered = queue::claim_next_job(&pool, "worker-B", 60, Utc::now())
+        .await
+        .expect("claim expired lease")
+        .expect("job recovered");
+    assert_eq!(recovered.id, job_id);
+    assert_eq!(recovered.attempts, 2);
+    let (status, error_code): (String, Option<String>) =
+        sqlx::query_as("SELECT status, error_code FROM sync_runs WHERE id = $1")
+            .bind(stale_run)
+            .fetch_one(&pool)
+            .await
+            .expect("read stale run");
+    assert_eq!(status, "failed");
+    assert_eq!(error_code.as_deref(), Some("worker_lost"));
+
+    sqlx::query(
+        "UPDATE sync_jobs SET attempts = max_attempts, locked_until = now() - interval '1 second' WHERE id = $1",
+    )
+    .bind(job_id)
+    .execute(&pool)
+    .await
+    .expect("exhaust attempts and expire lease");
+    assert!(
+        queue::claim_next_job(&pool, "worker-C", 60, Utc::now())
+            .await
+            .expect("claim exhausted job")
+            .is_none()
+    );
+    let (status, error_code): (String, Option<String>) =
+        sqlx::query_as("SELECT status, last_error_code FROM sync_jobs WHERE id = $1")
+            .bind(job_id)
+            .fetch_one(&pool)
+            .await
+            .expect("read exhausted job");
+    assert_eq!(status, "failed");
+    assert_eq!(error_code.as_deref(), Some("lease_expired"));
+}
+
+#[tokio::test]
+#[ignore = "requires DATABASE_URL pointing to a PostgreSQL database"]
 async fn fixture_maintenance_stops_dispatch_and_manual_sync() {
     let _guard = TEST_LOCK.lock().await;
     let fixture = start_mock_graph().await;
@@ -782,4 +866,71 @@ async fn fixture_scheduled_job_executes_end_to_end() {
         row_info(&pool, &table, "i1").await,
         Some(("One".to_string(), false))
     );
+}
+
+#[tokio::test]
+#[ignore = "requires DATABASE_URL pointing to a PostgreSQL database"]
+async fn fixture_missing_schedule_and_state_get_return_null() {
+    let _guard = TEST_LOCK.lock().await;
+    let fixture = start_mock_graph().await;
+    let (app, pool, email) = setup_app(
+        format!("http://{}", fixture.addr),
+        fixture.graph_base.clone(),
+    )
+    .await;
+    reset_scheduler_state(&pool).await;
+    let (cookie, csrf) = login(&app, &email).await;
+    let table = unique_table();
+    let connection_id = prepare_connection(&app, &cookie, &csrf, &table).await;
+
+    sqlx::query("DELETE FROM sync_schedules WHERE connection_id = $1")
+        .bind(connection_id)
+        .execute(&pool)
+        .await
+        .expect("delete schedule");
+    sqlx::query("DELETE FROM sync_states WHERE connection_id = $1")
+        .bind(connection_id)
+        .execute(&pool)
+        .await
+        .expect("delete state");
+
+    let schedule = request(
+        &app,
+        "GET",
+        &format!("/api/connections/{connection_id}/sync/schedule"),
+        Some(&cookie),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(
+        body_json_status(schedule, StatusCode::OK).await,
+        Value::Null
+    );
+
+    let state = request(
+        &app,
+        "GET",
+        &format!("/api/connections/{connection_id}/sync/state"),
+        Some(&cookie),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(body_json_status(state, StatusCode::OK).await, Value::Null);
+
+    let unknown = Uuid::new_v4();
+    for path in ["sync/schedule", "sync/state"] {
+        let missing = request(
+            &app,
+            "GET",
+            &format!("/api/connections/{unknown}/{path}"),
+            Some(&cookie),
+            None,
+            None,
+        )
+        .await;
+        let missing = body_json_status(missing, StatusCode::NOT_FOUND).await;
+        assert_eq!(missing["error"], "connection_not_found");
+    }
 }

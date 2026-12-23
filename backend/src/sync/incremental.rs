@@ -13,8 +13,8 @@ use crate::schema::MetadataContext;
 
 use super::full::{
     self, FullSyncOptions, FullSyncStats, RunFinish, RunOrigin, SyncError, apply_batch, create_run,
-    ensure_schema_current, finish_run, load_target_mapping, qualified_table_or_err,
-    quote_ident_or_err, update_progress,
+    ensure_schema_current, finish_run, load_target_mapping, mark_run_abandoned,
+    qualified_table_or_err, quote_ident_or_err, tombstone_missing, update_progress,
 };
 
 pub const MAX_DELTA_RETRIES: usize = 2;
@@ -202,32 +202,45 @@ async fn start_run(
     run_type: &'static str,
 ) -> Result<Uuid, SyncError> {
     let run_id = create_run(pool, connection_id, version, run_type, None, origin).await?;
-    let mut conn = pool.acquire().await?;
     let details = json!({
         "run_id": run_id,
         "trigger": origin.trigger,
         "run_type": run_type,
         "schema_version": version,
     });
-    if origin.actor_user_id.is_some() {
-        audit::append(
-            &mut conn,
-            origin.actor_user_id,
-            "sync.run_started",
-            Some("sharepoint_connection"),
-            Some(&connection_id.to_string()),
-            Some(&details),
+    let audit_result = async {
+        let mut conn = pool.acquire().await?;
+        if origin.actor_user_id.is_some() {
+            audit::append(
+                &mut conn,
+                origin.actor_user_id,
+                "sync.run_started",
+                Some("sharepoint_connection"),
+                Some(&connection_id.to_string()),
+                Some(&details),
+            )
+            .await
+        } else {
+            audit::append_system(
+                &mut conn,
+                "sync.run_started",
+                Some("sharepoint_connection"),
+                Some(&connection_id.to_string()),
+                Some(&details),
+            )
+            .await
+        }
+    }
+    .await;
+    if let Err(err) = audit_result {
+        mark_run_abandoned(
+            pool,
+            run_id,
+            "sync_start_failed",
+            "failed to record sync start",
         )
-        .await?;
-    } else {
-        audit::append_system(
-            &mut conn,
-            "sync.run_started",
-            Some("sharepoint_connection"),
-            Some(&connection_id.to_string()),
-            Some(&details),
-        )
-        .await?;
+        .await;
+        return Err(err.into());
     }
     Ok(run_id)
 }
@@ -303,22 +316,7 @@ async fn delete_missing_after_reconciliation(
     mapping: &super::full::TargetMapping,
     expected_ids: &BTreeSet<String>,
 ) -> Result<usize, SyncError> {
-    let mut tx = pool.begin().await?;
-    let table = qualified_table_or_err(&mapping.schema, &mapping.table)?;
-    let is_deleted = quote_ident_or_err("is_deleted")?;
-    let synced_at = quote_ident_or_err("synced_at")?;
-    let id_col = quote_ident_or_err("sharepoint_item_id")?;
-    let sql = format!(
-        "UPDATE {table} SET {is_deleted} = true, {synced_at} = now() \
-         WHERE {is_deleted} = false AND NOT ({id_col} = ANY($1))"
-    );
-    let affected = sqlx::query(sqlx::AssertSqlSafe(sql))
-        .bind(expected_ids.iter().cloned().collect::<Vec<_>>())
-        .execute(&mut *tx)
-        .await?
-        .rows_affected();
-    tx.commit().await?;
-    Ok(affected as usize)
+    tombstone_missing(pool, mapping, expected_ids).await
 }
 
 async fn probe_delta_baseline(
@@ -488,9 +486,25 @@ async fn reconcile_core(
         }
     };
     stats.items_deleted += deleted;
-    let mut conn = pool.acquire().await?;
-    update_progress(&mut conn, run_id, stats).await?;
-    drop(conn);
+    let progress = async {
+        let mut conn = pool.acquire().await?;
+        update_progress(&mut conn, run_id, stats).await
+    }
+    .await;
+    if let Err(err) = progress {
+        let _ = finish_run(
+            pool,
+            connection_id,
+            run_id,
+            origin,
+            stats,
+            Some((err.code, &err.message)),
+            finish,
+        )
+        .await;
+        mark_run_abandoned(pool, run_id, err.code, &err.message).await;
+        return Err(err);
+    }
 
     match probe_delta_baseline(client, context, page_size, stats).await {
         Ok(Some(link)) => {

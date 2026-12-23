@@ -47,6 +47,9 @@ export function RetentionSettings() {
   }, [retention.data]);
 
   async function save() {
+    if (!retention.isSuccess) {
+      return;
+    }
     setBusy("save");
     setError(null);
     setNotice(null);
@@ -104,11 +107,19 @@ export function RetentionSettings() {
       <h2 className="text-lg font-semibold">{t("retention")}</h2>
       {error ? <p className="lb-alert-error mt-4">{error}</p> : null}
       {notice ? <p className="lb-alert-ok mt-4">{notice}</p> : null}
+      {retention.isError ? (
+        <p className="lb-alert-error mt-4">
+          {t("error")}: {errorMessage(retention.error)}
+        </p>
+      ) : null}
       {report ? (
         <p className="mt-3 text-xs lb-muted">
           audit_logs_deleted: {report.audit_logs_deleted} ·
           notification_events_deleted: {report.notification_events_deleted} ·
-          sync_runs_deleted: {report.sync_runs_deleted} · sessions_deleted:{" "}
+          sync_runs_deleted: {report.sync_runs_deleted} · sync_jobs_deleted:{" "}
+          {report.sync_jobs_deleted} · schema_changes_deleted:{" "}
+          {report.schema_changes_deleted} · stale_runs_failed:{" "}
+          {report.stale_runs_failed} · sessions_deleted:{" "}
           {report.sessions_deleted}
         </p>
       ) : null}
@@ -120,7 +131,7 @@ export function RetentionSettings() {
               type="number"
               min={1}
               max={3650}
-              disabled={busy !== null || retention.isPending}
+              disabled={busy !== null || !retention.isSuccess}
               value={values[field.key]}
               onChange={(event) =>
                 setValues((current) => ({
@@ -138,7 +149,7 @@ export function RetentionSettings() {
         <button
           type="button"
           onClick={() => void save()}
-          disabled={busy !== null}
+          disabled={busy !== null || !retention.isSuccess}
           className="lb-btn lb-btn-primary"
         >
           <Icon name="save" className="size-4" />

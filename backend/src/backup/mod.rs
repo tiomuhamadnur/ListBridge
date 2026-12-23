@@ -1,5 +1,6 @@
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
+use std::time::Duration;
 
 use axum::body::Body;
 use axum::extract::{Path as AxumPath, State};
@@ -250,8 +251,14 @@ async fn sha256_file(path: &Path) -> Result<(String, i64), BackupError> {
 
 async fn run_pg_dump(target: &PgTarget, output: &Path) -> Result<(), BackupError> {
     let pg_dump = std::env::var("LISTBRIDGE_PG_DUMP").unwrap_or_else(|_| "pg_dump".to_string());
+    let timeout_seconds = std::env::var("LISTBRIDGE_BACKUP_TIMEOUT_SECONDS")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok())
+        .filter(|value| (30..=86_400).contains(value))
+        .unwrap_or(1800);
     let mut command = tokio::process::Command::new(pg_dump);
     command
+        .kill_on_drop(true)
         .arg("--format=custom")
         .arg("--no-privileges")
         .arg("--file")
@@ -273,9 +280,9 @@ async fn run_pg_dump(target: &PgTarget, output: &Path) -> Result<(), BackupError
     if let Some(sslmode) = &target.sslmode {
         command.env("PGSSLMODE", sslmode);
     }
-    let result = command
-        .output()
+    let result = tokio::time::timeout(Duration::from_secs(timeout_seconds), command.output())
         .await
+        .map_err(|_| BackupError::DumpFailed)?
         .map_err(|_| BackupError::DumpFailed)?;
     if !result.status.success() {
         return Err(BackupError::DumpFailed);
@@ -320,56 +327,82 @@ async fn audit_backup(
     Ok(())
 }
 
-pub async fn create_backup(
+async fn cleanup_stale_backups(pool: &PgPool, directory: &Path) -> Result<(), BackupError> {
+    let rows: Vec<(Uuid, String)> = sqlx::query_as(
+        r#"
+        SELECT id, storage_path
+        FROM backup_records
+        WHERE status = 'running'
+          AND created_at < now() - interval '2 hours'
+        LIMIT 20
+        "#,
+    )
+    .fetch_all(pool)
+    .await
+    .map_err(|_| BackupError::Database)?;
+    for (id, storage_path) in rows {
+        if let Ok(path) = safe_backup_path(directory, &storage_path).await {
+            let _ = tokio::fs::remove_file(path).await;
+        }
+        let _ = sqlx::query(
+            "UPDATE backup_records SET status = 'failed', completed_at = now() WHERE id = $1 AND status = 'running'",
+        )
+        .bind(id)
+        .execute(pool)
+        .await;
+    }
+    Ok(())
+}
+
+async fn mark_backup_failed(
+    pool: &PgPool,
+    id: Uuid,
+    actor: Option<Uuid>,
+    file_name: &str,
+) -> Result<(), BackupError> {
+    let mut tx = pool.begin().await.map_err(|_| BackupError::Database)?;
+    sqlx::query("UPDATE backup_records SET status = 'failed', completed_at = now() WHERE id = $1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| BackupError::Database)?;
+    audit_backup(
+        &mut tx,
+        actor,
+        "backup.failed",
+        id,
+        &json!({"file_name": file_name}),
+    )
+    .await
+    .map_err(|_| BackupError::Database)?;
+    tx.commit().await.map_err(|_| BackupError::Database)?;
+    Ok(())
+}
+
+async fn run_backup_locked(
     pool: &PgPool,
     directory: &Path,
-    database_url: &str,
+    target: &PgTarget,
     actor: Option<Uuid>,
 ) -> Result<BackupSummary, BackupError> {
-    let target = parse_database_url(database_url)?;
-    prepare_backup_dir(directory).await?;
     let stamp = Utc::now().format("%Y%m%dT%H%M%SZ");
     let file_name = format!(
         "listbridge-{stamp}-{}.dump",
         &Uuid::new_v4().simple().to_string()[..8]
     );
     let file_path = directory.join(&file_name);
-
-    let mut tx = pool.begin().await.map_err(|_| BackupError::Database)?;
-    let locked: bool = sqlx::query_scalar("SELECT pg_try_advisory_xact_lock(hashtext($1)::bigint)")
-        .bind(BACKUP_LOCK)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(|_| BackupError::Database)?;
-    if !locked {
-        return Err(BackupError::Busy);
-    }
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO backup_records (file_name, storage_path, status, created_by) VALUES ($1, $1, 'running', $2) RETURNING id",
     )
     .bind(&file_name)
     .bind(actor)
-    .fetch_one(&mut *tx)
+    .fetch_one(pool)
     .await
     .map_err(|_| BackupError::Database)?;
 
-    if let Err(err) = run_pg_dump(&target, &file_path).await {
+    if let Err(err) = run_pg_dump(target, &file_path).await {
         let _ = tokio::fs::remove_file(&file_path).await;
-        let _ = sqlx::query(
-            "UPDATE backup_records SET status = 'failed', completed_at = now() WHERE id = $1",
-        )
-        .bind(id)
-        .execute(&mut *tx)
-        .await;
-        let _ = audit_backup(
-            &mut tx,
-            actor,
-            "backup.failed",
-            id,
-            &json!({"file_name": file_name}),
-        )
-        .await;
-        let _ = tx.commit().await;
+        let _ = mark_backup_failed(pool, id, actor, &file_name).await;
         return Err(err);
     }
 
@@ -377,24 +410,11 @@ pub async fn create_backup(
         Ok(result) => result,
         Err(err) => {
             let _ = tokio::fs::remove_file(&file_path).await;
-            let _ = sqlx::query(
-                "UPDATE backup_records SET status = 'failed', completed_at = now() WHERE id = $1",
-            )
-            .bind(id)
-            .execute(&mut *tx)
-            .await;
-            let _ = audit_backup(
-                &mut tx,
-                actor,
-                "backup.failed",
-                id,
-                &json!({"file_name": file_name}),
-            )
-            .await;
-            let _ = tx.commit().await;
+            let _ = mark_backup_failed(pool, id, actor, &file_name).await;
             return Err(err);
         }
     };
+    let mut tx = pool.begin().await.map_err(|_| BackupError::Database)?;
     let row: BackupRow = sqlx::query_as(
         r#"
         UPDATE backup_records
@@ -420,6 +440,35 @@ pub async fn create_backup(
     .map_err(|_| BackupError::Database)?;
     tx.commit().await.map_err(|_| BackupError::Database)?;
     Ok(row.into())
+}
+
+pub async fn create_backup(
+    pool: &PgPool,
+    directory: &Path,
+    database_url: &str,
+    actor: Option<Uuid>,
+) -> Result<BackupSummary, BackupError> {
+    let target = parse_database_url(database_url)?;
+    prepare_backup_dir(directory).await?;
+    let mut lock_conn = pool.acquire().await.map_err(|_| BackupError::Database)?;
+    let locked: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock(hashtext($1)::bigint)")
+        .bind(BACKUP_LOCK)
+        .fetch_one(&mut *lock_conn)
+        .await
+        .map_err(|_| BackupError::Database)?;
+    if !locked {
+        return Err(BackupError::Busy);
+    }
+    let result = async {
+        cleanup_stale_backups(pool, directory).await?;
+        run_backup_locked(pool, directory, &target, actor).await
+    }
+    .await;
+    let _ = sqlx::query("SELECT pg_advisory_unlock(hashtext($1)::bigint)")
+        .bind(BACKUP_LOCK)
+        .execute(&mut *lock_conn)
+        .await;
+    result
 }
 
 async fn list_backups(State(state): State<AppState>, user: AuthUser) -> Response {

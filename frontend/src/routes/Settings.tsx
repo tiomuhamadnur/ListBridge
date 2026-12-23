@@ -52,6 +52,9 @@ export function Settings() {
 
   async function saveMaintenance(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!maintenance.isSuccess) {
+      return;
+    }
     setBusy(true);
     setError(null);
     setNotice(null);
@@ -115,13 +118,19 @@ export function Settings() {
         </h2>
         {!canManageSettings ? (
           <p className="mt-4 text-sm lb-muted">{t("permissionsRequired")}</p>
+        ) : maintenance.isPending ? (
+          <p className="mt-4 text-sm lb-muted">{t("loading")}</p>
+        ) : maintenance.isError ? (
+          <p className="mt-4 text-sm lb-alert-error">
+            {t("error")}: {errorMessage(maintenance.error)}
+          </p>
         ) : (
           <form onSubmit={saveMaintenance} className="mt-4 space-y-4">
             <label className="flex items-center gap-2 text-sm">
               <input
                 type="checkbox"
                 checked={enabled}
-                disabled={busy}
+                disabled={busy || !maintenance.isSuccess}
                 onChange={(event) => setEnabled(event.target.checked)}
                 className="accent-[var(--lb-accent)]"
               />
@@ -131,14 +140,14 @@ export function Settings() {
               {t("maintenanceReasonLabel")}
               <input
                 value={reason}
-                disabled={busy}
+                disabled={busy || !maintenance.isSuccess}
                 onChange={(event) => setReason(event.target.value)}
                 className="lb-input"
               />
             </label>
             <button
               type="submit"
-              disabled={busy}
+              disabled={busy || !maintenance.isSuccess}
               className="lb-btn lb-btn-primary"
             >
               <Icon name="save" className="size-4" />

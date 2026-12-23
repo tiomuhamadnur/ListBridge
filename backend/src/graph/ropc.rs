@@ -219,8 +219,8 @@ fn redact_description(description: &str) -> String {
     // Keep it short and strip newlines.
     let single = description.replace(['\r', '\n'], " ");
     let trimmed = single.trim();
-    if trimmed.len() > 240 {
-        format!("{}...", &trimmed[..240])
+    if trimmed.chars().count() > 240 {
+        format!("{}...", trimmed.chars().take(240).collect::<String>())
     } else {
         trimmed.to_string()
     }
@@ -289,5 +289,13 @@ mod tests {
         let redacted = redact_description(&long);
         assert!(redacted.len() <= 243);
         assert!(redacted.ends_with("..."));
+    }
+
+    #[test]
+    fn redaction_truncates_multibyte_text_safely() {
+        let long = "é".repeat(300);
+        let redacted = redact_description(&long);
+        assert!(redacted.ends_with("..."));
+        assert_eq!(redacted.chars().filter(|c| *c == 'é').count(), 240);
     }
 }

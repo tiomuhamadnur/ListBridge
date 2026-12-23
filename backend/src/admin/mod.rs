@@ -7,7 +7,7 @@ use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::auth::{AppState, AuthUser, require_csrf, require_permission};
+use crate::auth::{AppState, AuthUser, has_permission, require_csrf, require_permission};
 use crate::repositories::{audit, rbac, users};
 use crate::security::{hash_password, validate_password};
 
@@ -73,6 +73,13 @@ fn not_found() -> Response {
 
 fn internal() -> Response {
     error(axum::http::StatusCode::INTERNAL_SERVER_ERROR, "internal")
+}
+
+async fn lock_superadmin_guard(conn: &mut sqlx::PgConnection) -> Result<(), sqlx::Error> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtext('listbridge.rbac_admin')::bigint)")
+        .execute(&mut *conn)
+        .await?;
+    Ok(())
 }
 
 fn normalize_email(email: &str) -> Option<String> {
@@ -187,14 +194,22 @@ async fn update_user(
         Ok(tx) => tx,
         Err(_) => return internal(),
     };
-    if !payload.is_active
-        && rbac::user_is_superadmin(&mut tx, user_id)
-            .await
-            .unwrap_or(false)
-    {
-        let active = users::count_active_superadmins(&mut tx).await.unwrap_or(0);
-        if active <= 1 {
-            return conflict("last_superadmin");
+    if lock_superadmin_guard(&mut tx).await.is_err() {
+        return internal();
+    }
+    if !payload.is_active {
+        let is_superadmin = match rbac::user_is_superadmin(&mut tx, user_id).await {
+            Ok(value) => value,
+            Err(_) => return internal(),
+        };
+        if is_superadmin {
+            let active = match users::count_active_superadmins(&mut tx).await {
+                Ok(value) => value,
+                Err(_) => return internal(),
+            };
+            if active <= 1 {
+                return conflict("last_superadmin");
+            }
         }
     }
     match users::set_active(&mut tx, user_id, payload.is_active).await {
@@ -289,20 +304,26 @@ async fn remove_role(
     if let Err(resp) = guard_write(&user, &headers, "users.manage").await {
         return resp;
     }
-    if user_id == user.id {
-        return bad_request("cannot_change_own_superadmin_role");
-    }
     let mut tx = match state.pool.begin().await {
         Ok(tx) => tx,
         Err(_) => return internal(),
     };
+    if lock_superadmin_guard(&mut tx).await.is_err() {
+        return internal();
+    }
     let role = match rbac::find_role_by_id(&mut tx, role_id).await {
         Ok(Some(role)) => role,
         Ok(None) => return not_found(),
         Err(_) => return internal(),
     };
     if role.name == "superadmin" {
-        let active = users::count_active_superadmins(&mut tx).await.unwrap_or(0);
+        if user_id == user.id {
+            return bad_request("cannot_change_own_superadmin_role");
+        }
+        let active = match users::count_active_superadmins(&mut tx).await {
+            Ok(value) => value,
+            Err(_) => return internal(),
+        };
         if active <= 1 {
             return conflict("last_superadmin");
         }
@@ -328,8 +349,8 @@ async fn remove_role(
 }
 
 async fn list_roles(State(state): State<AppState>, user: AuthUser) -> Response {
-    if let Err(resp) = require_permission(&user, "roles.manage") {
-        return resp;
+    if !has_permission(&user, "roles.manage") && !has_permission(&user, "users.manage") {
+        return error(axum::http::StatusCode::FORBIDDEN, "forbidden");
     }
     let mut conn = match state.pool.acquire().await {
         Ok(conn) => conn,

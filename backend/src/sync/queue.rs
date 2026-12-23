@@ -77,6 +77,43 @@ pub async fn claim_next_job(
         tx.commit().await?;
         return Ok(None);
     }
+    sqlx::query(
+        r#"
+        UPDATE sync_runs r
+        SET status = 'failed',
+            error_code = 'worker_lost',
+            finished_at = now(),
+            heartbeat_at = now()
+        FROM sync_jobs j
+        WHERE r.job_id = j.id
+          AND r.status = 'running'
+          AND j.status = 'running'
+          AND j.locked_until IS NOT NULL
+          AND j.locked_until <= $1
+        "#,
+    )
+    .bind(now)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        r#"
+        UPDATE sync_jobs
+        SET status = 'failed',
+            locked_by = NULL,
+            locked_until = NULL,
+            finished_at = now(),
+            last_error_code = 'lease_expired',
+            last_error_message = 'worker lease expired',
+            updated_at = now()
+        WHERE status = 'running'
+          AND locked_until IS NOT NULL
+          AND locked_until <= $1
+          AND attempts >= max_attempts
+        "#,
+    )
+    .bind(now)
+    .execute(&mut *tx)
+    .await?;
 
     let claimed = sqlx::query_as::<_, SyncJobRecord>(
         r#"
@@ -84,6 +121,7 @@ pub async fn claim_next_job(
             SELECT id
             FROM sync_jobs
             WHERE status IN ('queued', 'running')
+              AND attempts < max_attempts
               AND run_after <= $1
               AND (locked_until IS NULL OR locked_until <= $1)
               AND NOT EXISTS (
@@ -432,11 +470,15 @@ pub async fn run_worker_loop(
         encryption_key: state.encryption_key.clone(),
     };
     tokio::pin!(shutdown);
-    write_worker_heartbeat();
+    let heartbeat_task = tokio::spawn(async {
+        loop {
+            write_worker_heartbeat();
+            tokio::time::sleep(Duration::from_secs(15)).await;
+        }
+    });
     loop {
         tokio::select! {
             _ = ticker.tick() => {
-                write_worker_heartbeat();
                 match scheduler::dispatch_due_schedules(&pool, Utc::now()).await {
                     Ok(outcome) if outcome.dispatched.is_empty()
                         && outcome.skipped_overlap.is_empty()
@@ -474,6 +516,9 @@ pub async fn run_worker_loop(
                         audit_logs = report.audit_logs_deleted,
                         notification_events = report.notification_events_deleted,
                         sync_runs = report.sync_runs_deleted,
+                        sync_jobs = report.sync_jobs_deleted,
+                        schema_changes = report.schema_changes_deleted,
+                        stale_runs = report.stale_runs_failed,
                         "housekeeping completed"
                     ),
                     Ok(None) => {}
@@ -486,6 +531,7 @@ pub async fn run_worker_loop(
             }
         }
     }
+    heartbeat_task.abort();
 }
 
 pub fn worker_state(

@@ -61,6 +61,9 @@ pub struct HousekeepingReport {
     pub audit_logs_deleted: u64,
     pub notification_events_deleted: u64,
     pub sync_runs_deleted: u64,
+    pub sync_jobs_deleted: u64,
+    pub schema_changes_deleted: u64,
+    pub stale_runs_failed: u64,
     pub sessions_deleted: u64,
     pub login_attempts_deleted: u64,
 }
@@ -194,6 +197,20 @@ pub async fn run_housekeeping(
         sqlx::Error::Protocol(format!("invalid retention settings: {message}"))
     })?;
 
+    let stale_runs_failed = sqlx::query(
+        r#"
+        UPDATE sync_runs
+        SET status = 'failed',
+            error_code = 'abandoned',
+            finished_at = now()
+        WHERE status = 'running'
+          AND heartbeat_at < now() - interval '6 hours'
+        "#,
+    )
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+
     let audit_logs_deleted =
         sqlx::query("DELETE FROM audit_logs WHERE created_at < now() - make_interval(days => $1)")
             .bind(retention.audit_days as i32)
@@ -213,6 +230,27 @@ pub async fn run_housekeeping(
         "DELETE FROM sync_runs WHERE status IN ('success', 'failed') AND created_at < now() - make_interval(days => $1)",
     )
     .bind(retention.sync_days as i32)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+
+    let sync_jobs_deleted = sqlx::query(
+        r#"
+        DELETE FROM sync_jobs
+        WHERE status IN ('done', 'failed')
+          AND COALESCE(finished_at, updated_at) < now() - make_interval(days => $1)
+          AND NOT EXISTS (SELECT 1 FROM sync_runs r WHERE r.job_id = sync_jobs.id)
+        "#,
+    )
+    .bind(retention.sync_days as i32)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
+
+    let schema_changes_deleted = sqlx::query(
+        "DELETE FROM schema_changes WHERE created_at < now() - make_interval(days => $1)",
+    )
+    .bind(retention.audit_days as i32)
     .execute(&mut *tx)
     .await?
     .rows_affected();
@@ -240,6 +278,9 @@ pub async fn run_housekeeping(
         audit_logs_deleted,
         notification_events_deleted,
         sync_runs_deleted,
+        sync_jobs_deleted,
+        schema_changes_deleted,
+        stale_runs_failed,
         sessions_deleted,
         login_attempts_deleted,
     };

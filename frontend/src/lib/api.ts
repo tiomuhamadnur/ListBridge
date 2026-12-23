@@ -29,7 +29,14 @@ export function dispatchApiErrorToast(message: string): void {
 export async function readApiError(response: Response): Promise<string> {
   try {
     const body = (await response.json()) as ApiErrorBody;
-    return body.message ?? body.error ?? "request_failed";
+    const details =
+      body.details &&
+      typeof body.details === "object" &&
+      "message" in body.details &&
+      typeof body.details.message === "string"
+        ? body.details.message
+        : null;
+    return details ?? body.message ?? body.error ?? "request_failed";
   } catch {
     return "request_failed";
   }
@@ -39,7 +46,14 @@ async function readApiErrorDetails(response: Response): Promise<ApiError> {
   try {
     const body = (await response.json()) as ApiErrorBody;
     const code = body.error ?? "request_failed";
-    return new ApiError(code, body.message ?? code, response.status);
+    const details =
+      body.details &&
+      typeof body.details === "object" &&
+      "message" in body.details &&
+      typeof body.details.message === "string"
+        ? body.details.message
+        : null;
+    return new ApiError(code, details ?? body.message ?? code, response.status);
   } catch {
     return new ApiError("request_failed", "request_failed", response.status);
   }
@@ -70,6 +84,13 @@ export async function apiRequest<T>(
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
   });
   if (!response.ok) {
+    if (
+      response.status === 401 &&
+      typeof window !== "undefined" &&
+      !["/api/auth/login", "/api/auth/me", "/api/auth/logout"].includes(path)
+    ) {
+      window.dispatchEvent(new CustomEvent("listbridge:unauthorized"));
+    }
     const error = await readApiErrorDetails(response);
     if ((options.method ?? "GET").toUpperCase() !== "GET") {
       dispatchApiErrorToast(error.message);
@@ -368,8 +389,8 @@ export type SyncMode = "full" | "incremental" | "reconcile";
 
 export function fetchSyncState(
   connectionId: string,
-): Promise<SyncStateResponse> {
-  return apiRequest<SyncStateResponse>(
+): Promise<SyncStateResponse | null> {
+  return apiRequest<SyncStateResponse | null>(
     `/api/connections/${connectionId}/sync/state`,
   );
 }
@@ -386,8 +407,10 @@ export function fetchSyncJobs(connectionId: string): Promise<SyncJobRecord[]> {
   );
 }
 
-export function fetchSchedule(connectionId: string): Promise<ScheduleRecord> {
-  return apiRequest<ScheduleRecord>(
+export function fetchSchedule(
+  connectionId: string,
+): Promise<ScheduleRecord | null> {
+  return apiRequest<ScheduleRecord | null>(
     `/api/connections/${connectionId}/sync/schedule`,
   );
 }
@@ -499,6 +522,9 @@ export interface HousekeepingReport {
   audit_logs_deleted: number;
   notification_events_deleted: number;
   sync_runs_deleted: number;
+  sync_jobs_deleted: number;
+  schema_changes_deleted: number;
+  stale_runs_failed: number;
   sessions_deleted: number;
   login_attempts_deleted: number;
 }

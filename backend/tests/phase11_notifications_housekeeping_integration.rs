@@ -359,6 +359,31 @@ async fn notifications_retry_dedupe_and_housekeeping_preserve_sync_data() {
     .fetch_one(&pool)
     .await
     .expect("old sync run");
+    let stale_run: Uuid = sqlx::query_scalar(
+        "INSERT INTO sync_runs (connection_id, status, started_at, created_at, heartbeat_at) VALUES ($1, 'running', now() - interval '7 hours', now() - interval '7 hours', now() - interval '7 hours') RETURNING id",
+    )
+    .bind(connection_id)
+    .fetch_one(&pool)
+    .await
+    .expect("stale running run");
+    let old_job: Uuid = sqlx::query_scalar(
+        r#"
+        INSERT INTO sync_jobs (connection_id, job_type, status, payload, created_at, updated_at, finished_at)
+        VALUES ($1, 'incremental', 'done', '{}'::jsonb, now() - interval '10 days', now() - interval '10 days', now() - interval '10 days')
+        RETURNING id
+        "#,
+    )
+    .bind(connection_id)
+    .fetch_one(&pool)
+    .await
+    .expect("old sync job");
+    sqlx::query(
+        "INSERT INTO schema_changes (connection_id, target_schema, target_table, operation, created_at) VALUES ($1, 'public', 'items', 'add_column', now() - interval '10 days')",
+    )
+    .bind(connection_id)
+    .execute(&pool)
+    .await
+    .expect("old schema change");
 
     let report = housekeeping::run_housekeeping(&pool, "test", None)
         .await
@@ -367,6 +392,9 @@ async fn notifications_retry_dedupe_and_housekeeping_preserve_sync_data() {
     assert!(report.audit_logs_deleted >= 1);
     assert!(report.notification_events_deleted >= 1);
     assert!(report.sync_runs_deleted >= 1);
+    assert!(report.sync_jobs_deleted >= 1);
+    assert!(report.schema_changes_deleted >= 1);
+    assert!(report.stale_runs_failed >= 1);
 
     let old_audit: i64 =
         sqlx::query_scalar("SELECT count(*) FROM audit_logs WHERE action = 'phase11.old'")
@@ -395,6 +423,28 @@ async fn notifications_retry_dedupe_and_housekeeping_preserve_sync_data() {
             .await
             .expect("check old run");
     assert!(!run_exists);
+    let job_exists: bool =
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM sync_jobs WHERE id = $1)")
+            .bind(old_job)
+            .fetch_one(&pool)
+            .await
+            .expect("check old job");
+    assert!(!job_exists);
+    let schema_changes: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM schema_changes WHERE connection_id = $1")
+            .bind(connection_id)
+            .fetch_one(&pool)
+            .await
+            .expect("count schema changes");
+    assert_eq!(schema_changes, 0);
+    let (stale_status, stale_error): (String, Option<String>) =
+        sqlx::query_as("SELECT status, error_code FROM sync_runs WHERE id = $1")
+            .bind(stale_run)
+            .fetch_one(&pool)
+            .await
+            .expect("check stale run");
+    assert_eq!(stale_status, "failed");
+    assert_eq!(stale_error.as_deref(), Some("abandoned"));
     let kept_rows: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
         "SELECT count(*) FROM \"{keep_table}\""
     )))

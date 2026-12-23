@@ -133,7 +133,11 @@ export function BackupSettings() {
         </div>
       ) : (
         <p className="mt-4 text-sm lb-muted">
-          {backups.isPending ? t("loading") : t("noBackups")}
+          {backups.isPending
+            ? t("loading")
+            : backups.isError
+              ? `${t("error")}: ${errorMessage(backups.error)}`
+              : t("noBackups")}
         </p>
       )}
     </section>

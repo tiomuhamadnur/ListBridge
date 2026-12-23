@@ -395,6 +395,34 @@ async fn fixture_full_sync_paginates_upserts_idempotently_and_logs_progress() {
     assert_eq!(second["items_skipped"], 1);
     assert_eq!(row_count(&pool, &table).await, 3);
 
+    set_pages(
+        &fixture,
+        vec![vec![
+            item("item-1", "First", json!(42), true, json!(1.25)),
+            item("item-2", "Second Updated", json!(8), true, json!(3.5)),
+        ]],
+    );
+    let third = request(
+        &app,
+        "POST",
+        &format!("/api/connections/{id}/sync/full"),
+        Some(&cookie),
+        Some(&csrf),
+        Some(json!({"page_size": 2, "batch_size": 3})),
+    )
+    .await;
+    let third = body_json_status(third, StatusCode::OK).await;
+    assert_eq!(third["status"], "success");
+    assert_eq!(third["items_deleted"], 1);
+    assert_eq!(row_count(&pool, &table).await, 3);
+    let missing_deleted: bool = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT is_deleted FROM \"public\".\"{table}\" WHERE sharepoint_item_id = 'item-3'"
+    )))
+    .fetch_one(&pool)
+    .await
+    .expect("missing item tombstone");
+    assert!(missing_deleted);
+
     let audit_count: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM audit_logs WHERE action IN ('sync.run_started', 'sync.run_succeeded') AND target_id = $1",
     )
@@ -402,7 +430,7 @@ async fn fixture_full_sync_paginates_upserts_idempotently_and_logs_progress() {
     .fetch_one(&pool)
     .await
     .expect("audit count");
-    assert_eq!(audit_count, 4);
+    assert_eq!(audit_count, 6);
 }
 
 #[tokio::test]

@@ -1,4 +1,10 @@
-import { createContext, useContext, useMemo, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  type ReactNode,
+} from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   fetchMe,
@@ -33,7 +39,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const loginMutation = useMutation({
     onMutate: async () => {
-      await queryClient.cancelQueries({ queryKey: ["auth", "me"] });
+      await queryClient.cancelQueries();
     },
     mutationFn: async ({ email, password }: LoginVariables) => {
       await loginRequest(email, password);
@@ -44,6 +50,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return authenticatedUser;
     },
     onSuccess: (authenticatedUser) => {
+      queryClient.clear();
       queryClient.setQueryData(["auth", "me"], authenticatedUser);
     },
   });
@@ -51,9 +58,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logoutMutation = useMutation({
     mutationFn: (csrfToken: string | null) => logoutRequest(csrfToken),
     onSuccess: () => {
+      queryClient.clear();
       queryClient.setQueryData<MeResponse | null>(["auth", "me"], null);
     },
   });
+
+  useEffect(() => {
+    const handleUnauthorized = () => {
+      void queryClient.cancelQueries();
+      queryClient.clear();
+      queryClient.setQueryData<MeResponse | null>(["auth", "me"], null);
+    };
+    window.addEventListener("listbridge:unauthorized", handleUnauthorized);
+    return () =>
+      window.removeEventListener("listbridge:unauthorized", handleUnauthorized);
+  }, [queryClient]);
 
   const value = useMemo<AuthContextValue>(
     () => ({

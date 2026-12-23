@@ -186,8 +186,8 @@ struct GraphErrorBody {
 
 fn sanitize_graph_message(message: &str) -> String {
     let single = message.replace(['\r', '\n'], " ").trim().to_string();
-    if single.len() > 240 {
-        format!("{}...", &single[..240])
+    if single.chars().count() > 240 {
+        format!("{}...", single.chars().take(240).collect::<String>())
     } else {
         single
     }
@@ -217,6 +217,8 @@ struct ListResponse {
 struct ColumnsResponse {
     #[serde(default)]
     value: Vec<ColumnResponse>,
+    #[serde(rename = "@odata.nextLink", default)]
+    next_link: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -352,24 +354,35 @@ impl<P: AuthProvider> GraphConnector for GraphClient<P> {
         site_id: &str,
         list_id: &str,
     ) -> Result<Vec<GraphColumn>, AuthError> {
-        let endpoint = self.endpoint(&format!(
+        let mut url = self.endpoint(&format!(
             "sites/{}/lists/{}/columns?$select=name,displayName,readOnly,hidden,text,number,boolean,dateTime,choice,personOrGroup,lookup,calculated,currency,hyperlinkOrPicture,thumbnail,geolocation",
             encode_path_segment(site_id),
             encode_path_segment(list_id)
         ))?;
-        let body: ColumnsResponse = self.get_json(&endpoint).await?;
-        Ok(body
-            .value
-            .into_iter()
-            .filter(|c| !c.name.is_empty())
-            .map(|c| GraphColumn {
-                name: c.name.clone(),
-                display_name: c.display_name.clone(),
-                column_type: c.column_type(),
-                read_only: c.read_only,
-                hidden: c.hidden,
-            })
-            .collect())
+        let mut columns = Vec::new();
+        for _ in 0..100 {
+            let body: ColumnsResponse = self.get_json(&url).await?;
+            columns.extend(
+                body.value
+                    .into_iter()
+                    .filter(|c| !c.name.is_empty())
+                    .map(|c| GraphColumn {
+                        name: c.name.clone(),
+                        display_name: c.display_name.clone(),
+                        column_type: c.column_type(),
+                        read_only: c.read_only,
+                        hidden: c.hidden,
+                    }),
+            );
+            match body.next_link {
+                Some(link) => url = self.validate_graph_url(&link)?.to_string(),
+                None => return Ok(columns),
+            }
+        }
+        Err(AuthError::new(
+            AuthErrorKind::InvalidResponse,
+            "column metadata pagination exceeded limit",
+        ))
     }
 
     async fn list_items_page(
@@ -461,7 +474,9 @@ impl<P: AuthProvider> GraphConnector for GraphClient<P> {
 
 #[cfg(test)]
 mod tests {
-    use super::{GraphClient, encode_path_segment, parse_sharepoint_site_path};
+    use super::{
+        GraphClient, encode_path_segment, parse_sharepoint_site_path, sanitize_graph_message,
+    };
     use crate::graph::{AccessToken, AuthError, AuthProvider, GraphConnector};
     use async_trait::async_trait;
     use axum::{Json, Router, routing::get};
@@ -504,6 +519,14 @@ mod tests {
         assert_eq!(encode_path_segment("Gangguan RSISM"), "Gangguan%20RSISM");
         assert_eq!(encode_path_segment("A+B/C"), "A%2BB%2FC");
         assert_eq!(encode_path_segment("Daftar 100%"), "Daftar%20100%25");
+    }
+
+    #[test]
+    fn graph_message_truncation_is_utf8_safe() {
+        let message = "é".repeat(300);
+        let sanitized = sanitize_graph_message(&message);
+        assert!(sanitized.ends_with("..."));
+        assert_eq!(sanitized.chars().filter(|c| *c == 'é').count(), 240);
     }
 
     #[test]
@@ -657,5 +680,40 @@ mod tests {
         }
         assert_eq!(total, 3);
         assert_eq!(seen.len(), 3);
+    }
+
+    #[tokio::test]
+    async fn columns_pagination_collects_all_columns() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let base = format!("http://{addr}/v1.0");
+        let app: Router = Router::new().route(
+            "/v1.0/sites/site1/lists/list1/columns",
+            get(move |req: axum::http::Request<axum::body::Body>| async move {
+                let q = req.uri().query().unwrap_or_default().to_string();
+                if q.contains("skiptoken=page2") {
+                    return Json(json!({
+                        "value":[{"name":"Second","displayName":"Second","text":{}}]
+                    }));
+                }
+                Json(json!({
+                    "value":[{"name":"Title","displayName":"Title","text":{}}],
+                    "@odata.nextLink": format!("http://{addr}/v1.0/sites/site1/lists/list1/columns?$skiptoken=page2")
+                }))
+            }),
+        );
+        tokio::spawn(async move {
+            axum::serve(listener, app).await.expect("serve");
+        });
+
+        let client = GraphClient::with_base(StaticProvider, base, reqwest::Client::new());
+        let columns = client
+            .list_columns("site1", "list1")
+            .await
+            .expect("columns");
+        let names: Vec<String> = columns.into_iter().map(|c| c.name).collect();
+        assert_eq!(names, vec!["Title".to_string(), "Second".to_string()]);
     }
 }

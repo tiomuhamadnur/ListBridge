@@ -45,11 +45,19 @@ export function NotificationChannels() {
     queryKey: ["notification-channels"],
     queryFn: fetchNotificationChannels,
     enabled: canManage,
+    refetchInterval: (query) =>
+      query.state.data?.some((channel) => channel.last_test_status === "queued")
+        ? 2000
+        : false,
   });
   const events = useQuery({
     queryKey: ["notification-events"],
     queryFn: () => fetchNotificationEvents(20),
     enabled: canManage,
+    refetchInterval: (query) =>
+      query.state.data?.some((event) => event.status === "pending")
+        ? 3000
+        : false,
   });
 
   const [showForm, setShowForm] = useState(false);
@@ -403,7 +411,11 @@ export function NotificationChannels() {
             ) : (
               <tr>
                 <td colSpan={4} className="text-sm lb-muted">
-                  {channels.isPending ? t("loading") : t("noChannels")}
+                  {channels.isPending
+                    ? t("loading")
+                    : channels.isError
+                      ? `${t("error")}: ${errorMessage(channels.error)}`
+                      : t("noChannels")}
                 </td>
               </tr>
             )}
@@ -443,7 +455,11 @@ export function NotificationChannels() {
             ) : (
               <tr>
                 <td colSpan={6} className="text-sm lb-muted">
-                  {events.isPending ? t("loading") : t("noEvents")}
+                  {events.isPending
+                    ? t("loading")
+                    : events.isError
+                      ? `${t("error")}: ${errorMessage(events.error)}`
+                      : t("noEvents")}
                 </td>
               </tr>
             )}

@@ -13,7 +13,7 @@ Status implementasi: **Phase 11 selesai; Phase 12 sedang berjalan.** Backup manu
 
 ## Menjalankan stack dev
 
-Dev stack berjalan di `http://localhost:8080` dengan PostgreSQL `trust` auth untuk kemudahan lokal. Jangan dipakai untuk produksi dan jangan mengekspos port 8080 ke jaringan publik.
+Dev stack default berjalan di `http://localhost:8080` dengan PostgreSQL `trust` auth untuk kemudahan lokal. Port host hanya dipublikasikan ke `127.0.0.1` secara default. Jangan dipakai untuk produksi dan jangan mengekspos port dev ke jaringan publik.
 
 ### 1. Siapkan konfigurasi dev
 
@@ -26,7 +26,9 @@ Sesuaikan variabel di `.env`:
 - `LISTBRIDGE_GRAPH_TENANT_ID` dan `LISTBRIDGE_GRAPH_CLIENT_ID`: tenant dan application/client ID Microsoft 365 untuk SharePoint.
 - `LISTBRIDGE_GRAPH_AUTHORITY`: default `https://login.microsoftonline.com` (ubah hanya jika memakai authority lain).
 - `TZ`: zona waktu konversi `TIMESTAMPTZ` ke `TIMESTAMP`, contoh `Asia/Jakarta`.
-- `LISTBRIDGE_CORS_ALLOWED_ORIGINS`: harus sesuai origin browser, default `http://localhost:8080`.
+- `LISTBRIDGE_DEV_HTTP_BIND`: alamat bind host untuk UI/API dev, default `127.0.0.1` (hanya localhost).
+- `LISTBRIDGE_DEV_HTTP_PORT`: port host UI/API dev, default `8080`.
+- `LISTBRIDGE_CORS_ALLOWED_ORIGINS`: harus sesuai origin browser, default `http://localhost:8080`; jika port dev diubah, sesuaikan juga origin ini dan URL pada smoke test.
 
 `.env` sudah diabaikan Git. Jangan menaruh secret/kredensial di file ini.
 
@@ -122,7 +124,9 @@ npm run build
 
 ## Deployment produksi
 
-Produksi memakai `compose.prod.yml`: hanya `reverse-proxy` yang membuka port host 80/443; PostgreSQL tidak dipublikasikan ke host. `app` dan `worker` berjalan non-root, read-only, tanpa capabilities, dengan healthcheck, resource limit, log rotation, dan graceful shutdown. Secret dikirim melalui file di `deploy/secrets/`, bukan environment variable.
+Produksi memakai `compose.prod.yml`: hanya `reverse-proxy` yang mempublikasikan port host (default `0.0.0.0:80` dan `0.0.0.0:443`, dapat diubah lewat `.env.prod`); PostgreSQL, app, dan worker tidak dipublikasikan ke host. `app` dan `worker` berjalan non-root, read-only, tanpa capabilities, dengan healthcheck, resource limit, log rotation, dan graceful shutdown. Secret dikirim melalui file di `deploy/secrets/`, bukan environment variable.
+
+PostgreSQL sengaja tidak dibuka ke host. Untuk konsumsi BI: jika BI berjalan sebagai container di host yang sama, join network internal `listbridge-prod_backend` dan konek ke `postgres:5432`; jika BI berada di host/jaringan lain, gunakan VPN/private network lalu tambahkan publikasi terbatas ke IP private/VPN atau SSH tunnel ke loopback melalui override terpisah, dengan firewall allowlist dan role read-only khusus BI. Jangan membuka `0.0.0.0:5432` ke publik.
 
 ### 1. Siapkan host, DNS, dan firewall
 
@@ -145,10 +149,11 @@ Edit `.env.prod` sesuai deployment:
 - `TZ`: zona waktu konversi data, contoh `Asia/Jakarta` (jika kosong backend memakai `UTC`).
 - `LISTBRIDGE_VERSION`: versi aplikasi yang ditampilkan di dashboard.
 - `LISTBRIDGE_LATEST_VERSION` dan `LISTBRIDGE_RELEASE_URL`: opsional, untuk notifikasi rilis manual.
-- `LISTBRIDGE_HTTP_PORT`/`LISTBRIDGE_HTTPS_PORT`: opsional, default 80/443 untuk reverse proxy.
+- `LISTBRIDGE_HTTP_BIND` dan `LISTBRIDGE_HTTPS_BIND`: alamat bind host reverse proxy, default `0.0.0.0` (bisa diarahkan ke IP private/VPN bila perlu; batasi juga lewat firewall).
+- `LISTBRIDGE_HTTP_PORT` dan `LISTBRIDGE_HTTPS_PORT`: port host reverse proxy, default `80` dan `443`.
 - Jangan menaruh password database atau encryption key di `.env.prod`; keduanya disimpan sebagai file di `deploy/secrets/`.
 
-Compose prod membaca service env dari `env_file: .env.prod`. Gunakan `--env-file .env.prod` pada perintah Compose agar interpolasi variabel juga konsisten.
+Compose prod membaca service env dari `env_file: .env.prod`. Gunakan `--env-file .env.prod` pada perintah Compose agar interpolasi variabel (termasuk bind dan port reverse proxy) juga konsisten. Jika port host diubah, sesuaikan juga URL smoke test/domain.
 
 ### 3. Siapkan secret file
 
@@ -236,10 +241,12 @@ Hasil yang diharapkan: HTTP mengembalikan `301` ke HTTPS, sedangkan endpoint hea
 - **Restart service:** `docker compose --env-file .env.prod -f compose.prod.yml restart app worker`
 - **Update aplikasi:** buat backup lebih dulu, siapkan image versi baru, lalu `docker compose --env-file .env.prod -f compose.prod.yml pull` dan `up -d`; cek `ps`, log, dan smoke test. Rollback ke tag image sebelumnya bila perlu; migrasi database bersifat forward-only sehingga restore backup diperlukan bila schema tidak kompatibel.
 - **Perubahan `TZ`:** ubah `.env.prod`, lalu `docker compose --env-file .env.prod -f compose.prod.yml up -d --force-recreate app worker`. Nilai `TZ` memengaruhi session PostgreSQL untuk konversi dan penulisan kolom `TIMESTAMP`; data lama di kolom `TIMESTAMP` tidak otomatis berubah, jadi lakukan sync ulang bila perlu.
-- **Perubahan `.env.prod` lain:** recreate `app` dan `worker` agar env baru terbaca: `up -d --force-recreate app worker`.
+- **Perubahan `.env.prod` lain:** recreate `app` dan `worker` agar env baru terbaca: `up -d --force-recreate app worker`. Untuk perubahan bind/port `LISTBRIDGE_HTTP_*`/`LISTBRIDGE_HTTPS_*`: `docker compose --env-file .env.prod -f compose.prod.yml up -d --force-recreate reverse-proxy`. Di dev, perubahan `LISTBRIDGE_DEV_HTTP_*` diterapkan dengan recreate `app`.
 - **Volume:** `pgdata` menyimpan database dan `backupdata` menyimpan file backup. Jangan menghapus volume tanpa backup tervalidasi.
 - **Sertifikat TLS:** ganti file di `deploy/certs/` lalu recreate `reverse-proxy`: `up -d --force-recreate reverse-proxy`.
 - **Backup terenkripsi:** file backup tidak menyertakan encryption key. Simpan encryption key terpisah; tanpa key tersebut credential di backup tidak bisa didekripsi.
+- **Housekeeping:** worker menjalankan housekeeping tiap jam dan menghapus data lama sesuai **Settings → Retention**: audit log, notification event selesai/gagal, sync run, sync job selesai/gagal, schema change, session, dan login attempt. `sync_runs` berstatus `running` yang heartbeat-nya tidak bergerak lebih dari 6 jam ditandai `failed` (`abandoned`) agar koneksi tidak terkunci. Backup berstatus `running` yang macet lebih dari 2 jam ditandai `failed` dan file parsialnya dibersihkan saat backup berikutnya dibuat.
+- **Pertumbuhan yang perlu dikelola manual:** file `.dump` di `backupdata`/`LISTBRIDGE_BACKUP_DIR` dan baris `backup_records` **tidak** dihapus otomatis (belum ada retensi/hapus backup); unduh lalu bersihkan backup lama secara berkala, atau tambahkan kebijakan retensi backup sebelum volume membesar. Volume `pgdata` juga akan tumbuh seiring jumlah baris data target SharePoint. Log container prod dan dev dibatasi rotasi `10m` × 3 file.
 
 ## Backup dan restore
 
@@ -267,3 +274,7 @@ Untuk cutover: aktifkan maintenance mode, buat backup final, hentikan `app`/`wor
 Salin `.env.example` menjadi `.env` untuk referensi lokal. `.env`, `.env.prod`, secret, evidence, dan data SharePoint tidak boleh di-commit.
 
 Zona waktu untuk konversi `TIMESTAMPTZ` ke `TIMESTAMP` dan penyimpanan kolom `TIMESTAMP` mengikuti variabel lingkungan `TZ` (contoh `TZ=Asia/Jakarta` di `.env` dev dan `.env.prod`; jika kosong memakai `UTC`). Setelah mengubahnya, recreate container `app` dan `worker`.
+
+`LISTBRIDGE_BACKUP_TIMEOUT_SECONDS` opsional membatasi durasi `pg_dump` (default `1800` detik, rentang 30–86400). `LISTBRIDGE_BACKUP_DIR` mengatur direktori file backup (default `backups`; di Compose produksi memakai volume `/backups`).
+
+Webhook dan SMTP notifikasi menolak host privat, link-local/metadata, multicast, dan loopback secara default (webhook HTTP loopback tetap diizinkan untuk pengujian lokal). Untuk webhook HTTPS atau relay SMTP internal/privat, set `LISTBRIDGE_NOTIFICATION_ALLOW_PRIVATE_HOSTS=true` secara eksplisit di `.env`/`.env.prod` setelah Anda memverifikasi host tujuannya.

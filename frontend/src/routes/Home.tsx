@@ -91,7 +91,7 @@ export function Home() {
   const activeConnections = allConnections.filter(
     (connection) => connection.is_enabled,
   ).length;
-  const healthy = live.data === "ok" && ready.data?.status === "ok";
+  const healthy = live.data === "ok" && ready.data?.status === "ready";
 
   return (
     <div className="space-y-6">

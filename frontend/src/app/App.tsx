@@ -1,4 +1,4 @@
-import { Route, Routes } from "react-router-dom";
+import { Route, Routes, useParams } from "react-router-dom";
 import { AuthProvider } from "./AuthProvider";
 import { Layout } from "./Layout";
 import { PreferencesProvider } from "./PreferencesProvider";
@@ -13,6 +13,16 @@ import { Schema } from "../routes/Schema";
 import { Users } from "../routes/Users";
 import { Settings } from "../routes/Settings";
 
+function ConnectionDetailRoute() {
+  const { id } = useParams<{ id: string }>();
+  return <ConnectionDetail key={id} />;
+}
+
+function ConnectionDataRoute() {
+  const { id } = useParams<{ id: string }>();
+  return <ConnectionData key={id} />;
+}
+
 export function App() {
   return (
     <PreferencesProvider>
@@ -24,10 +34,13 @@ export function App() {
               <Route element={<Layout />}>
                 <Route path="/" element={<Home />} />
                 <Route path="/connections" element={<Connections />} />
-                <Route path="/connections/:id" element={<ConnectionDetail />} />
+                <Route
+                  path="/connections/:id"
+                  element={<ConnectionDetailRoute />}
+                />
                 <Route
                   path="/connections/:id/data"
-                  element={<ConnectionData />}
+                  element={<ConnectionDataRoute />}
                 />
                 <Route path="/schema" element={<Schema />} />
                 <Route path="/admin/users" element={<Users />} />

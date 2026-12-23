@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "../app/AuthProvider";
@@ -72,22 +72,38 @@ export function Schema() {
     }
   }, [connectionId, connectionsQuery.data, requestedConnectionId]);
 
+  const loadSequence = useRef(0);
   const loadBaseline = useCallback(async (id: string) => {
+    const sequence = ++loadSequence.current;
     setBusy(true);
     setError(null);
     setNotice(null);
+    setBaseline(null);
+    setPlan(null);
+    setTargetTable("");
+    setDrafts([]);
     try {
       const result = await fetchSchema(id);
+      if (sequence !== loadSequence.current) {
+        return;
+      }
       setBaseline(result);
       setPlan(result);
       setTargetTable(result.target_table);
       setDrafts(draftsFromPlan(result));
     } catch (caught) {
+      if (sequence !== loadSequence.current) {
+        return;
+      }
       setBaseline(null);
       setPlan(null);
+      setTargetTable("");
+      setDrafts([]);
       setError(errorMessage(caught));
     } finally {
-      setBusy(false);
+      if (sequence === loadSequence.current) {
+        setBusy(false);
+      }
     }
   }, []);
 
@@ -178,6 +194,7 @@ export function Schema() {
                 <select
                   value={connectionId}
                   onChange={(event) => setConnectionId(event.target.value)}
+                  disabled={busy}
                   className="lb-input"
                 >
                   <option value="">{t("connections")}…</option>

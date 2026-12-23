@@ -74,11 +74,13 @@ export function ConnectionDetail() {
     enabled: Boolean(id) && canReadLogs,
   });
   const stateMissing =
-    state.error instanceof ApiError &&
-    state.error.code === "sync_state_not_found";
+    state.data === null ||
+    (state.error instanceof ApiError &&
+      state.error.code === "sync_state_not_found");
   const scheduleMissing =
-    schedule.error instanceof ApiError &&
-    schedule.error.code === "sync_schedule_not_found";
+    schedule.data === null ||
+    (schedule.error instanceof ApiError &&
+      schedule.error.code === "sync_schedule_not_found");
 
   const [intervalSeconds, setIntervalSeconds] = useState("");
   const [jobType, setJobType] = useState<SyncMode>("full");
@@ -633,7 +635,11 @@ export function ConnectionDetail() {
           </div>
         ) : (
           <p className="mt-4 text-sm lb-muted">
-            {runs.isPending ? t("loading") : t("noRuns")}
+            {runs.isPending
+              ? t("loading")
+              : runs.isError
+                ? `${t("error")}: ${errorMessage(runs.error)}`
+                : t("noRuns")}
           </p>
         )}
       </section>
@@ -678,7 +684,11 @@ export function ConnectionDetail() {
           </div>
         ) : (
           <p className="mt-4 text-sm lb-muted">
-            {jobs.isPending ? t("loading") : t("noJobs")}
+            {jobs.isPending
+              ? t("loading")
+              : jobs.isError
+                ? `${t("error")}: ${errorMessage(jobs.error)}`
+                : t("noJobs")}
           </p>
         )}
       </section>

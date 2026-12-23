@@ -31,5 +31,21 @@ describe("parseSharePointListUrl", () => {
     ).toBeNull();
     expect(parseSharePointListUrl("not a url")).toBeNull();
     expect(parseSharePointListUrl("")).toBeNull();
+    expect(
+      parseSharePointListUrl(
+        "https://contoso.sharepoint.com/sites/Ops%ZZ/Lists/Items",
+      ),
+    ).toBeNull();
+  });
+
+  it("keeps encoded site path and decodes only values", () => {
+    expect(
+      parseSharePointListUrl(
+        "https://contoso.sharepoint.com/sites/My%20Site/Lists/Daftar%20Tiket/AllItems.aspx",
+      ),
+    ).toEqual({
+      siteUrl: "https://contoso.sharepoint.com/sites/My%20Site",
+      listName: "Daftar Tiket",
+    });
   });
 });

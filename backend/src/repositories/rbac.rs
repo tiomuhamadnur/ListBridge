@@ -221,6 +221,22 @@ pub async fn replace_role_permissions(
     role_id: Uuid,
     codes: &[String],
 ) -> Result<(), sqlx::Error> {
+    if !codes.is_empty() {
+        let unique: Vec<String> = codes
+            .iter()
+            .cloned()
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        let found: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM permissions WHERE code = ANY($1)")
+                .bind(&unique)
+                .fetch_one(&mut *conn)
+                .await?;
+        if found != unique.len() as i64 {
+            return Err(sqlx::Error::Protocol("unknown permission code".to_string()));
+        }
+    }
     sqlx::query("DELETE FROM role_permissions WHERE role_id = $1")
         .bind(role_id)
         .execute(&mut *conn)
