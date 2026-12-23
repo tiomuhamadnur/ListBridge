@@ -2,7 +2,7 @@
 
 Sinkronisasi satu arah SharePoint Online ke PostgreSQL untuk Railway Signaling & Telecommunication Maintenance. Lihat `BLUEPRINT.md` untuk spesifikasi penuh dan `docs/phase-0-summary.md` untuk status Phase 0.
 
-Status implementasi: **Phase 11 selesai; Phase 12 sedang berjalan.** Backup manual melalui UI/API, checksum SHA-256, kontrol permission, restore ke database terpisah dengan encryption key yang sama, dan hardening Compose sudah diimplementasikan. Stack Compose produksi juga sudah diuji lokal dengan secret sementara dan sertifikat self-signed: HTTP→HTTPS, endpoint health/UI, security headers, serta backup dan download lulus. Revisi UI/UX terbaru (mapping kolom lanjutan, preview contoh raw, edit koneksi/kredensial, branding, toggle bahasa EN/ID, dashboard metric cards role-aware, favicon) sudah diimplementasikan dan diverifikasi di Docker. Konversi `TIMESTAMPTZ` ke `TIMESTAMP` mengikuti nilai `TZ` dari `.env`/`.env.prod`. Validasi dengan secret/sertifikat deployment sebenarnya, browser E2E, dan review keamanan akhir masih perlu diselesaikan. Lihat `BLUEPRINT.md:1158`.
+Status implementasi: **Phase 11 selesai; Phase 12 sedang berjalan.** Backup manual melalui UI/API, checksum SHA-256, kontrol permission, restore ke database terpisah dengan encryption key yang sama, dan hardening Compose sudah diimplementasikan. Stack Compose produksi juga sudah diuji lokal dengan secret sementara dan sertifikat self-signed: HTTP→HTTPS, endpoint health/UI, security headers, serta backup dan download lulus. Revisi UI/UX terbaru (mapping kolom lanjutan, preview contoh raw, edit koneksi/kredensial, branding, toggle bahasa EN/ID, dashboard metric cards role-aware, favicon) sudah diimplementasikan dan diverifikasi di Docker. Halaman **Logs** menyediakan tab Aktivitas Pengguna, Aktivitas Sistem (Audit Sistem + Log Teknis), dan Keamanan & Auth dengan filter/pagination/detail payload; log teknis web/worker disimpan di `system_logs` dengan retensi default 14 hari. Konversi `TIMESTAMPTZ` ke `TIMESTAMP` mengikuti nilai `TZ` dari `.env`/`.env.prod`. Validasi dengan secret/sertifikat deployment sebenarnya, browser E2E, dan review keamanan akhir masih perlu diselesaikan. Lihat `BLUEPRINT.md:1158`.
 
 ## Prasyarat
 
@@ -245,8 +245,18 @@ Hasil yang diharapkan: HTTP mengembalikan `301` ke HTTPS, sedangkan endpoint hea
 - **Volume:** `pgdata` menyimpan database dan `backupdata` menyimpan file backup. Jangan menghapus volume tanpa backup tervalidasi.
 - **Sertifikat TLS:** ganti file di `deploy/certs/` lalu recreate `reverse-proxy`: `up -d --force-recreate reverse-proxy`.
 - **Backup terenkripsi:** file backup tidak menyertakan encryption key. Simpan encryption key terpisah; tanpa key tersebut credential di backup tidak bisa didekripsi.
-- **Housekeeping:** worker menjalankan housekeeping tiap jam dan menghapus data lama sesuai **Settings → Retention**: audit log, notification event selesai/gagal, sync run, sync job selesai/gagal, schema change, session, dan login attempt. `sync_runs` berstatus `running` yang heartbeat-nya tidak bergerak lebih dari 6 jam ditandai `failed` (`abandoned`) agar koneksi tidak terkunci. Backup berstatus `running` yang macet lebih dari 2 jam ditandai `failed` dan file parsialnya dibersihkan saat backup berikutnya dibuat.
+- **Housekeeping:** worker menjalankan housekeeping tiap jam dan menghapus data lama sesuai **Settings → Retention**: audit log, notification event selesai/gagal, sync run, sync job selesai/gagal, schema change, system log teknis, session, dan login attempt. `sync_runs` berstatus `running` yang heartbeat-nya tidak bergerak lebih dari 6 jam ditandai `failed` (`abandoned`) agar koneksi tidak terkunci. Backup berstatus `running` yang macet lebih dari 2 jam ditandai `failed` dan file parsialnya dibersihkan saat backup berikutnya dibuat.
 - **Pertumbuhan yang perlu dikelola manual:** file `.dump` di `backupdata`/`LISTBRIDGE_BACKUP_DIR` dan baris `backup_records` **tidak** dihapus otomatis (belum ada retensi/hapus backup); unduh lalu bersihkan backup lama secara berkala, atau tambahkan kebijakan retensi backup sebelum volume membesar. Volume `pgdata` juga akan tumbuh seiring jumlah baris data target SharePoint. Log container prod dan dev dibatasi rotasi `10m` × 3 file.
+
+## Logs dan audit
+
+Menu sidebar **Logs** (permission `audit.read`) berisi tiga tab:
+
+- **Aktivitas Pengguna** — aksi user pada connection, schema, settings, user/role, backup, notifikasi, dan sync manual.
+- **Aktivitas Sistem** — pilihan sumber **Semua**, **Audit Sistem** (event worker dari `audit_logs`), dan **Log Teknis** (log terstruktur web/worker dari tabel `system_logs`).
+- **Keamanan & Auth** — login berhasil/gagal, rate limit, dan logout.
+
+Setiap tab mendukung filter aksi, level, aktor, target, correlation ID, rentang waktu, pencarian teks, pagination, serta panel detail payload JSON. `system_logs` dibersihkan housekeeping sesuai **Settings → Retention → Log sistem (hari)** dengan default **14 hari**. Log teknis yang dikumpulkan hanya dari proses web dan worker; log akses nginx/reverse-proxy tetap di stdout Docker dengan rotasi `10m` × 3.
 
 ## Backup dan restore
 

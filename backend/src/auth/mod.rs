@@ -276,9 +276,8 @@ async fn login(
         0
     };
     if failures >= MAX_LOGIN_FAILURES || ip_failures >= MAX_LOGIN_FAILURES_PER_IP {
-        let _ = audit::append(
+        let _ = audit::append_anonymous(
             &mut tx,
-            None,
             "auth.login_rate_limited",
             Some("user_email"),
             Some(&email),

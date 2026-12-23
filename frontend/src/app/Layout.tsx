@@ -65,6 +65,9 @@ export function Layout() {
           },
         ]
       : []),
+    ...(permissions.includes("audit.read")
+      ? [{ to: "/logs", label: t("logs"), icon: "clock" as const }]
+      : []),
   ];
   const adminLinks: NavigationItem[] = [
     ...(permissions.includes("schema.manage")

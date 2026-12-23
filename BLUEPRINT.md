@@ -1168,7 +1168,7 @@ dan `backup.download`, audit event, serta pemberitahuan versi terbaru tanpa
 auto-update sudah diimplementasikan. Compose production menambahkan reverse
 proxy HTTPS, pemisahan network, secret files, container non-root/read-only,
 resource limits, healthcheck, dan log rotation. README memuat runbook restore.
-Verifikasi Docker: build dev, `cargo fmt`, Clippy, 85 unit test, 24
+Verifikasi Docker: build dev, `cargo fmt`, Clippy, 87 unit test, 25
 integration test ignored, test migration dari database kosong, seluruh
 frontend checks (18 unit test), rebuild Compose, dan smoke liveness/readiness/
 login page lulus. Revisi UI/UX (mapping kolom lanjutan dengan include/hidden,
@@ -1183,7 +1183,12 @@ kebalikannya tetap ditolak. Housekeeping worker kini juga membersihkan
 `sync_jobs` selesai/gagal dan `schema_changes` sesuai retensi, menandai
 `sync_runs` running yang heartbeat-nya macet lebih dari 6 jam sebagai
 `failed`/`abandoned`, serta memakai migration
-`0013_sync_heartbeat_housekeeping_indexes.sql`. Audit menyeluruh menemukan dan
+`0013_sync_heartbeat_housekeeping_indexes.sql`. Fitur visualisasi log
+ditambahkan melalui migration `0014_audit_and_system_logs.sql`: halaman `/logs`
+dengan tab Aktivitas Pengguna, Aktivitas Sistem (Audit Sistem dan Log Teknis),
+serta Keamanan & Auth, filter dan detail payload; log teknis web/worker
+dikumpulkan dari tracing ke `system_logs` dengan retensi default 14 hari.
+Audit menyeluruh menemukan dan
 memperbaiki beberapa bug tambahan: orphan running run, tombstone full sync,
 pagination metadata kolom Graph, seeding permission RBAC saat startup,
 pelanggaran nama koneksi duplikat, proteksi last-superadmin, heartbeat worker

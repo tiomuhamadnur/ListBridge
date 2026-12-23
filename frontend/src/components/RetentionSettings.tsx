@@ -21,6 +21,7 @@ const defaults: RetentionValues = {
   notification_days: 30,
   sync_days: 30,
   session_days: 30,
+  system_log_days: 14,
 };
 
 export function RetentionSettings() {
@@ -100,6 +101,7 @@ export function RetentionSettings() {
     { key: "notification_days", label: t("notificationRetentionDays") },
     { key: "sync_days", label: t("syncRetentionDays") },
     { key: "session_days", label: t("sessionRetentionDays") },
+    { key: "system_log_days", label: t("systemLogRetentionDays") },
   ];
 
   return (
@@ -118,12 +120,13 @@ export function RetentionSettings() {
           notification_events_deleted: {report.notification_events_deleted} ·
           sync_runs_deleted: {report.sync_runs_deleted} · sync_jobs_deleted:{" "}
           {report.sync_jobs_deleted} · schema_changes_deleted:{" "}
-          {report.schema_changes_deleted} · stale_runs_failed:{" "}
+          {report.schema_changes_deleted} · system_logs_deleted:{" "}
+          {report.system_logs_deleted} · stale_runs_failed:{" "}
           {report.stale_runs_failed} · sessions_deleted:{" "}
           {report.sessions_deleted}
         </p>
       ) : null}
-      <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
         {fields.map((field) => (
           <label key={field.key} className="lb-label">
             {field.label}

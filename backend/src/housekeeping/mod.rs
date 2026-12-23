@@ -18,12 +18,18 @@ const RETENTION_KEY: &str = "retention.settings";
 const LAST_REPORT_KEY: &str = "housekeeping.last_report";
 const ADVISORY_LOCK: &str = "listbridge.housekeeping";
 
+fn default_system_log_days() -> i64 {
+    14
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct RetentionSettings {
     pub audit_days: i64,
     pub notification_days: i64,
     pub sync_days: i64,
     pub session_days: i64,
+    #[serde(default = "default_system_log_days")]
+    pub system_log_days: i64,
 }
 
 impl Default for RetentionSettings {
@@ -33,6 +39,7 @@ impl Default for RetentionSettings {
             notification_days: 30,
             sync_days: 30,
             session_days: 30,
+            system_log_days: default_system_log_days(),
         }
     }
 }
@@ -44,6 +51,7 @@ impl RetentionSettings {
             self.notification_days,
             self.sync_days,
             self.session_days,
+            self.system_log_days,
         ] {
             if !(1..=3650).contains(&value) {
                 return Err("retention days must be between 1 and 3650");
@@ -63,6 +71,7 @@ pub struct HousekeepingReport {
     pub sync_runs_deleted: u64,
     pub sync_jobs_deleted: u64,
     pub schema_changes_deleted: u64,
+    pub system_logs_deleted: u64,
     pub stale_runs_failed: u64,
     pub sessions_deleted: u64,
     pub login_attempts_deleted: u64,
@@ -255,6 +264,13 @@ pub async fn run_housekeeping(
     .await?
     .rows_affected();
 
+    let system_logs_deleted =
+        sqlx::query("DELETE FROM system_logs WHERE created_at < now() - make_interval(days => $1)")
+            .bind(retention.system_log_days as i32)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+
     let sessions_deleted = sqlx::query(
         "DELETE FROM sessions WHERE expires_at < now() OR created_at < now() - make_interval(days => $1)",
     )
@@ -280,6 +296,7 @@ pub async fn run_housekeeping(
         sync_runs_deleted,
         sync_jobs_deleted,
         schema_changes_deleted,
+        system_logs_deleted,
         stale_runs_failed,
         sessions_deleted,
         login_attempts_deleted,

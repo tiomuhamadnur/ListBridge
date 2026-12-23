@@ -7,6 +7,7 @@ import { ToastProvider } from "./ToastProvider";
 import { Home } from "../routes/Home";
 import { Login } from "../routes/Login";
 import { Connections } from "../routes/Connections";
+import { Logs } from "../routes/Logs";
 import { ConnectionDetail } from "../routes/ConnectionDetail";
 import { ConnectionData } from "../routes/ConnectionData";
 import { Schema } from "../routes/Schema";
@@ -34,6 +35,7 @@ export function App() {
               <Route element={<Layout />}>
                 <Route path="/" element={<Home />} />
                 <Route path="/connections" element={<Connections />} />
+                <Route path="/logs" element={<Logs />} />
                 <Route
                   path="/connections/:id"
                   element={<ConnectionDetailRoute />}

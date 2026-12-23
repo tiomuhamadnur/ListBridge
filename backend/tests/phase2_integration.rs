@@ -35,6 +35,7 @@ async fn migrations_and_bootstrap_work_from_empty_database() {
         "backup_records",
         "sessions",
         "login_attempts",
+        "system_logs",
     ];
     let table_count: i64 = sqlx::query_scalar(
         r#"

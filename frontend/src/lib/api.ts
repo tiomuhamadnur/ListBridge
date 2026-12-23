@@ -513,6 +513,7 @@ export interface RetentionSettings {
   notification_days: number;
   sync_days: number;
   session_days: number;
+  system_log_days: number;
 }
 
 export interface HousekeepingReport {
@@ -524,9 +525,68 @@ export interface HousekeepingReport {
   sync_runs_deleted: number;
   sync_jobs_deleted: number;
   schema_changes_deleted: number;
+  system_logs_deleted: number;
   stale_runs_failed: number;
   sessions_deleted: number;
   login_attempts_deleted: number;
+}
+
+export interface LogEntry {
+  kind: "audit" | "technical" | string;
+  id: string;
+  created_at: string;
+  scope: "user" | "system" | "security" | string;
+  level: "trace" | "debug" | "info" | "warn" | "error" | string;
+  source: string | null;
+  action: string | null;
+  actor: string | null;
+  target_type: string | null;
+  target_id: string | null;
+  correlation_id: string | null;
+  component: string | null;
+  message: string | null;
+}
+
+export interface LogDetail extends LogEntry {
+  actor_type?: string | null;
+  actor_user_id?: string | null;
+  details?: unknown;
+  fields?: unknown;
+}
+
+export interface LogQueryParams {
+  scope?: string;
+  source?: string;
+  action?: string;
+  level?: string;
+  actor?: string;
+  target_type?: string;
+  target_id?: string;
+  correlation_id?: string;
+  from?: string;
+  to?: string;
+  q?: string;
+  cursor?: string | null;
+  limit?: number;
+}
+
+export function fetchLogs(
+  params: LogQueryParams,
+): Promise<{ items: LogEntry[]; next_cursor: string | null }> {
+  const query = new URLSearchParams();
+  Object.entries(params).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== "") {
+      query.set(key, String(value));
+    }
+  });
+  const suffix = query.toString();
+  return apiRequest<{ items: LogEntry[]; next_cursor: string | null }>(
+    `/api/audit/logs${suffix ? `?${suffix}` : ""}`,
+  );
+}
+
+export function fetchLogDetail(kind: string, id: string): Promise<LogDetail> {
+  return apiRequest<LogDetail>(`/api/audit/logs/${kind}/${id}`);
 }
 
 export function fetchNotificationChannels(): Promise<NotificationChannel[]> {

@@ -384,6 +384,12 @@ async fn notifications_retry_dedupe_and_housekeeping_preserve_sync_data() {
     .execute(&pool)
     .await
     .expect("old schema change");
+    sqlx::query(
+        "INSERT INTO system_logs (created_at, level, source, component, message) VALUES (now() - interval '20 days', 'info', 'worker', 'phase11', 'old system log')",
+    )
+    .execute(&pool)
+    .await
+    .expect("old system log");
 
     let report = housekeeping::run_housekeeping(&pool, "test", None)
         .await
@@ -394,6 +400,7 @@ async fn notifications_retry_dedupe_and_housekeeping_preserve_sync_data() {
     assert!(report.sync_runs_deleted >= 1);
     assert!(report.sync_jobs_deleted >= 1);
     assert!(report.schema_changes_deleted >= 1);
+    assert!(report.system_logs_deleted >= 1);
     assert!(report.stale_runs_failed >= 1);
 
     let old_audit: i64 =

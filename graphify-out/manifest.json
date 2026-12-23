@@ -35,8 +35,8 @@
     "semantic_hash": ""
   },
   "backend/src/auth/mod.rs": {
-    "mtime": 1798024654.1963694,
-    "ast_hash": "b33ae157d8db1f336ecd1c0fed56e746",
+    "mtime": 1798030895.118459,
+    "ast_hash": "7b4442c7fbbe08574195f1e373ec49dc",
     "semantic_hash": ""
   },
   "backend/src/bootstrap/mod.rs": {
@@ -55,23 +55,23 @@
     "semantic_hash": ""
   },
   "backend/src/health/mod.rs": {
-    "mtime": 1797962695.7097604,
-    "ast_hash": "dbb5ec7765cea3449f8e1e52411cf88f",
+    "mtime": 1798030923.458703,
+    "ast_hash": "fa2a22041d13fafbc39716c402ce5793",
     "semantic_hash": ""
   },
   "backend/src/lib.rs": {
-    "mtime": 1797962679.404972,
-    "ast_hash": "eaa38d294c6d859708593cb1097c3ef6",
+    "mtime": 1798030923.186474,
+    "ast_hash": "8e0920d28b385bdb1225e433c49a1920",
     "semantic_hash": ""
   },
   "backend/src/main.rs": {
-    "mtime": 1798022129.8618803,
-    "ast_hash": "ab37d0b9c08bbfabc30f08167497d249",
+    "mtime": 1798030906.324761,
+    "ast_hash": "88836a92036c48461b0c12090f4ad60f",
     "semantic_hash": ""
   },
   "backend/src/repositories/audit.rs": {
-    "mtime": 1797941660.7779021,
-    "ast_hash": "64188576da801fce06b17f1aa7ccc12a",
+    "mtime": 1798030894.4995742,
+    "ast_hash": "f58c2ce40455c8a43ea70802ff45f728",
     "semantic_hash": ""
   },
   "backend/src/repositories/connections.rs": {
@@ -125,14 +125,14 @@
     "semantic_hash": "eaac7b6054c301296be5e250e6dc1e1b"
   },
   "backend/src/telemetry/mod.rs": {
-    "mtime": 1797866136.6602962,
-    "ast_hash": "8a05d7a3e8484cb5eb37505915ed843b",
-    "semantic_hash": "8a05d7a3e8484cb5eb37505915ed843b"
+    "mtime": 1798030983.4265668,
+    "ast_hash": "38010a71ee347e4a567d8cf58a2f25a0",
+    "semantic_hash": ""
   },
   "backend/tests/phase2_integration.rs": {
-    "mtime": 1797880388.4577854,
-    "ast_hash": "43e0110b26da3e38d4883efc1598b902",
-    "semantic_hash": "43e0110b26da3e38d4883efc1598b902"
+    "mtime": 1798030932.6413894,
+    "ast_hash": "162c375d349597e78d1cbe664c73398b",
+    "semantic_hash": ""
   },
   "backend/tests/phase3_auth_integration.rs": {
     "mtime": 1797930095.6854677,
@@ -165,8 +165,8 @@
     "semantic_hash": "0fae6e174c258de6ce8beae99b8330bb"
   },
   "frontend/src/app/App.tsx": {
-    "mtime": 1798022311.871497,
-    "ast_hash": "5160e3ce66f39f78208d29a7dff24761",
+    "mtime": 1798031039.6993067,
+    "ast_hash": "ef79b532bf085a0b9564b074c0444954",
     "semantic_hash": ""
   },
   "frontend/src/app/AuthProvider.tsx": {
@@ -230,13 +230,13 @@
     "semantic_hash": "79910dd65c37ca464b64c814dd3879e2"
   },
   "BLUEPRINT.md": {
-    "mtime": 1798023476.0915964,
-    "ast_hash": "acc6adcdcc195c9dac81ca91699bf020",
+    "mtime": 1798033605.5331886,
+    "ast_hash": "2ca69869b881b59cfca568418696aee0",
     "semantic_hash": ""
   },
   "README.md": {
-    "mtime": 1798027045.2801967,
-    "ast_hash": "995e2af03e4784f0836419da8623a9c2",
+    "mtime": 1798034424.9028547,
+    "ast_hash": "23a9147c4f4b3fce65d940b6b728cc72",
     "semantic_hash": ""
   },
   "docs/adr/0001-microsoft-auth-provider.md": {
@@ -440,8 +440,8 @@
     "semantic_hash": ""
   },
   "frontend/src/app/Layout.tsx": {
-    "mtime": 1797992047.261469,
-    "ast_hash": "cb9e3af479706a40db59ac01407fcb2f",
+    "mtime": 1798031039.9553778,
+    "ast_hash": "c929f8437b8e8ba7acd67b248b6b4bce",
     "semantic_hash": ""
   },
   "frontend/src/app/PreferencesProvider.tsx": {
@@ -460,8 +460,8 @@
     "semantic_hash": ""
   },
   "frontend/src/lib/api.ts": {
-    "mtime": 1798022732.4952252,
-    "ast_hash": "595527ff6cdb6dde7ee45e9c02d38e4f",
+    "mtime": 1798031169.4586036,
+    "ast_hash": "2b056c60f56b227d9927852af7ffe61e",
     "semantic_hash": ""
   },
   "frontend/src/lib/i18n.test.ts": {
@@ -470,8 +470,8 @@
     "semantic_hash": ""
   },
   "frontend/src/lib/i18n.ts": {
-    "mtime": 1798024727.0920234,
-    "ast_hash": "e7ad2e434b51a5da3c1650a1b401eaf5",
+    "mtime": 1798031021.3057675,
+    "ast_hash": "c1bf1226513702a9c4e42d36e2785eb0",
     "semantic_hash": ""
   },
   "frontend/src/routes/ConnectionDetail.tsx": {
@@ -530,8 +530,8 @@
     "semantic_hash": ""
   },
   "backend/src/housekeeping/mod.rs": {
-    "mtime": 1798022153.2496495,
-    "ast_hash": "f2212e78bac47be126d426773acd4bd0",
+    "mtime": 1798030983.3413937,
+    "ast_hash": "d459a96dd5f37619cd2e85ada39435b9",
     "semantic_hash": ""
   },
   "backend/src/notifications/mod.rs": {
@@ -540,8 +540,8 @@
     "semantic_hash": ""
   },
   "backend/tests/phase11_notifications_housekeeping_integration.rs": {
-    "mtime": 1798022415.1754467,
-    "ast_hash": "378fab3d1d75b8a681a027a616241332",
+    "mtime": 1798030933.4380152,
+    "ast_hash": "8e1adc3d3318062e852a5ac90f4ea534",
     "semantic_hash": ""
   },
   "frontend/src/components/NotificationChannels.tsx": {
@@ -550,8 +550,8 @@
     "semantic_hash": ""
   },
   "frontend/src/components/RetentionSettings.tsx": {
-    "mtime": 1798022335.31338,
-    "ast_hash": "17d4b7a82da500b47b91245294ee168d",
+    "mtime": 1798033615.141264,
+    "ast_hash": "217f28d5522ed4eef7bc3efb62a6d399",
     "semantic_hash": ""
   },
   "backend/src/backup/mod.rs": {
@@ -617,6 +617,26 @@
   "backend/migrations/0013_sync_heartbeat_housekeeping_indexes.sql": {
     "mtime": 1798021823.5300963,
     "ast_hash": "54cace53c5baef7e9e28b35c427dd7fe",
+    "semantic_hash": ""
+  },
+  "backend/migrations/0014_audit_and_system_logs.sql": {
+    "mtime": 1798030885.9557157,
+    "ast_hash": "fb89db5384fae5319031629c3d93376c",
+    "semantic_hash": ""
+  },
+  "backend/src/audit/mod.rs": {
+    "mtime": 1798030983.2666063,
+    "ast_hash": "dc850fb263b10e4ee22c7b997da13ab2",
+    "semantic_hash": ""
+  },
+  "backend/tests/phase13_audit_logs_integration.rs": {
+    "mtime": 1798031331.2664287,
+    "ast_hash": "275959f0fd529388542adb3499d8fb3d",
+    "semantic_hash": ""
+  },
+  "frontend/src/routes/Logs.tsx": {
+    "mtime": 1798031170.4377153,
+    "ast_hash": "fe9c1b1b2d3b283d460e783e48632f6a",
     "semantic_hash": ""
   }
 }
